@@ -3,6 +3,11 @@ from django.contrib.auth.models import AbstractUser
 from django.core.validators import MinValueValidator
 from decimal import Decimal
 
+from pgvector.django import HnswIndex, VectorField
+
+# all-MiniLM-L6-v2 produces 384-dimensional sentence embeddings.
+EMBEDDING_DIM = 384
+
 
 class User(AbstractUser):
     """
@@ -32,6 +37,30 @@ class User(AbstractUser):
     # Override the default username field to use email
     USERNAME_FIELD = 'email'
     REQUIRED_FIELDS = ['username', 'name']  # userid is auto-generated, not required in form
+
+    # Access tiers from the project proposal
+    ROLE_RETAIL = 'retail'
+    ROLE_PREMIUM = 'premium'
+    ROLE_ADMIN = 'admin'
+    ROLE_CHOICES = [
+        (ROLE_RETAIL, 'Retail Trader'),
+        (ROLE_PREMIUM, 'Premium Quant Analyst'),
+        (ROLE_ADMIN, 'System Admin'),
+    ]
+    role = models.CharField(
+        max_length=10,
+        choices=ROLE_CHOICES,
+        default=ROLE_RETAIL,
+        help_text="Retail = read-only metrics; Premium = ML tools + RAG; Admin = ingestion and management",
+    )
+
+    @property
+    def is_premium(self):
+        return self.is_superuser or self.role in (self.ROLE_PREMIUM, self.ROLE_ADMIN)
+
+    @property
+    def is_system_admin(self):
+        return self.is_superuser or self.role == self.ROLE_ADMIN
     
     class Meta:
         db_table = 'trading_user'
@@ -334,6 +363,11 @@ class Signal(models.Model):
     
     class Meta:
         db_table = 'trading_signal'
+        indexes = [
+            # Partial index for the unread badge query (DB assignment, Q2)
+            models.Index(fields=['user'], name='signal_unread_active_idx',
+                         condition=models.Q(is_read=False, is_active=True)),
+        ]
         ordering = ['-created_at']
         verbose_name = 'Signal'
         verbose_name_plural = 'Signals'
@@ -498,6 +532,136 @@ class PriceBar(models.Model):
         constraints = [
             models.UniqueConstraint(fields=['symbol', 'date'], name='uniq_price_bar_symbol_date'),
         ]
+        indexes = [
+            # Date-range scans across all symbols (DB assignment, Q3)
+            models.Index(fields=['date'], name='price_bar_date_idx'),
+        ]
 
     def __str__(self):
         return f"{self.symbol} {self.date} close={self.close}"
+
+
+# ---------------------------------------------------------------------------
+# RAG: filings and other documents, split into chunks with vector embeddings
+# ---------------------------------------------------------------------------
+
+class Document(models.Model):
+    """
+    One source document: an SEC filing, an index methodology PDF, or an announcement.
+    """
+    DOC_TYPES = [
+        ('10-K', 'Annual report (10-K)'),
+        ('10-Q', 'Quarterly report (10-Q)'),
+        ('8-K', 'Current report (8-K)'),
+        ('methodology', 'Index methodology'),
+        ('announcement', 'Index / corporate announcement'),
+        ('other', 'Other'),
+    ]
+
+    symbol = models.CharField(max_length=10, blank=True, default='',
+                              help_text="Ticker this document is about; blank for index-wide docs")
+    doc_type = models.CharField(max_length=20, choices=DOC_TYPES)
+    title = models.CharField(max_length=300)
+    source_url = models.URLField(max_length=500, blank=True, default='')
+    source_id = models.CharField(max_length=120, unique=True,
+                                 help_text="SEC accession number or file hash; prevents double ingestion")
+    filed_date = models.DateField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'rag_document'
+        ordering = ['-filed_date', '-created_at']
+        indexes = [models.Index(fields=['symbol', 'doc_type'], name='rag_doc_symbol_type_idx')]
+
+    def __str__(self):
+        return f"{self.symbol or 'INDEX'} {self.doc_type} {self.filed_date or ''}".strip()
+
+
+class DocChunk(models.Model):
+    """
+    A paragraph-sized piece of a Document with its embedding (pgvector).
+    """
+    document = models.ForeignKey(Document, on_delete=models.CASCADE, related_name='chunks')
+    symbol = models.CharField(max_length=10, blank=True, default='',
+                              help_text="Copied from the document so searches can filter without a join")
+    chunk_index = models.PositiveIntegerField()
+    section = models.CharField(max_length=120, blank=True, default='',
+                               help_text="Filing section, e.g. 'Item 1A. Risk Factors'")
+    content = models.TextField()
+    token_count = models.PositiveIntegerField(default=0)
+    embedding = VectorField(dimensions=EMBEDDING_DIM)
+
+    class Meta:
+        db_table = 'doc_chunk'
+        ordering = ['document', 'chunk_index']
+        constraints = [
+            models.UniqueConstraint(fields=['document', 'chunk_index'], name='uniq_doc_chunk_position'),
+        ]
+        indexes = [
+            models.Index(fields=['symbol'], name='doc_chunk_symbol_idx'),
+            # Approximate nearest-neighbour index for cosine similarity search
+            HnswIndex(name='doc_chunk_embedding_hnsw', fields=['embedding'],
+                      m=16, ef_construction=64, opclasses=['vector_cosine_ops']),
+        ]
+
+    def __str__(self):
+        return f"{self.document} #{self.chunk_index}"
+
+
+class StrategyMetrics(models.Model):
+    """
+    Audit trail of every strategy evaluation (pivot, prediction, screener, index event).
+    """
+    STRATEGIES = [
+        ('pivot', 'Pivot Point'),
+        ('next_day', 'Next-Day Predictor'),
+        ('screener', 'Stock Screener'),
+        ('index_event', 'Index Rebalancing'),
+    ]
+
+    user = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True,
+                             related_name='strategy_metrics')
+    signal = models.ForeignKey(Signal, on_delete=models.SET_NULL, null=True, blank=True,
+                               related_name='strategy_metrics')
+    symbol = models.CharField(max_length=10)
+    strategy = models.CharField(max_length=20, choices=STRATEGIES)
+    output_signal = models.CharField(max_length=40, blank=True, default='',
+                                     help_text="e.g. BUY, HOLD_BULLISH, UP, STRONG_CANDIDATE")
+    confidence = models.FloatField(null=True, blank=True)
+    target_price = models.DecimalField(max_digits=14, decimal_places=4, null=True, blank=True)
+    risk_rating = models.CharField(max_length=20, blank=True, default='')
+    payload = models.JSONField(default=dict, help_text="Full strategy output")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'strategy_metrics'
+        ordering = ['-created_at']
+        verbose_name_plural = 'Strategy metrics'
+        indexes = [models.Index(fields=['symbol', '-created_at'], name='strat_metrics_symbol_time_idx')]
+
+    def __str__(self):
+        return f"{self.symbol} {self.strategy} {self.output_signal}"
+
+
+class RagQuery(models.Model):
+    """
+    Log of every question asked through the RAG interface.
+    """
+    user = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True,
+                             related_name='rag_queries')
+    signal = models.ForeignKey(Signal, on_delete=models.SET_NULL, null=True, blank=True,
+                               related_name='rag_queries')
+    symbol = models.CharField(max_length=10, blank=True, default='')
+    question = models.TextField()
+    answer = models.TextField(blank=True, default='')
+    chunk_ids = models.JSONField(default=list)
+    model = models.CharField(max_length=60, blank=True, default='')
+    latency_ms = models.PositiveIntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'rag_query'
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return f"{self.symbol}: {self.question[:50]}"

@@ -17,6 +17,7 @@ import Performance from './pages/Performance'
 import Signals from './pages/Signals'
 import HermesAgent from './pages/HermesAgent'
 import Profile from './pages/Profile'
+import Research from './pages/Research'
 
 function PrivateRoute({ children }) {
   const { isAuthenticated, loading } = useAuth()
@@ -143,6 +144,16 @@ function AppRoutes() {
           <PrivateRoute>
             <Layout>
               <HermesAgent />
+            </Layout>
+          </PrivateRoute>
+        }
+      />
+      <Route
+        path="/research"
+        element={
+          <PrivateRoute>
+            <Layout>
+              <Research />
             </Layout>
           </PrivateRoute>
         }

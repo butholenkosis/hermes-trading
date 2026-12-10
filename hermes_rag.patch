@@ -1,0 +1,2975 @@
+From fd9fc7585f0c8e9b364ad053ea93799a7df1c419 Mon Sep 17 00:00:00 2001
+From: x <x@x>
+Date: Wed, 9 Dec 2026 23:49:53 -0500
+Subject: [PATCH] Add RAG (pgvector + Ollama), strategy metrics, roles, market
+ loop, Ask Hermes UI
+
+---
+ .gitignore                                    |   2 +
+ RAG_SETUP.md                                  | 168 +++++++++
+ backend_django/requirements.txt               |   6 +
+ backend_django/trading_back/.env.example      |  10 +
+ backend_django/trading_back/.gitignore        |   1 +
+ .../trading_back/trading_app/admin.py         |  38 +-
+ .../trading_app/data/index_events.csv         |   1 +
+ .../management/commands/ingest_documents.py   |  47 +++
+ .../management/commands/ingest_filings.py     |  47 +++
+ .../management/commands/rag_ask.py            |  37 ++
+ .../management/commands/run_market_loop.py    | 166 +++++++++
+ .../management/commands/set_role.py           |  31 ++
+ .../0008_rag_strategy_metrics_roles.py        | 325 ++++++++++++++++++
+ .../trading_back/trading_app/ml_views.py      |  10 +-
+ .../trading_back/trading_app/models.py        | 164 +++++++++
+ .../trading_back/trading_app/permissions.py   |  20 ++
+ .../trading_back/trading_app/rag/__init__.py  |   6 +
+ .../trading_back/trading_app/rag/chunking.py  | 146 ++++++++
+ .../trading_back/trading_app/rag/config.py    |  18 +
+ .../trading_back/trading_app/rag/edgar.py     | 107 ++++++
+ .../trading_app/rag/embeddings.py             |  60 ++++
+ .../trading_back/trading_app/rag/ingest.py    | 102 ++++++
+ .../trading_back/trading_app/rag/llm.py       |  37 ++
+ .../trading_back/trading_app/rag/retrieval.py |  56 +++
+ .../trading_back/trading_app/rag/service.py   |  92 +++++
+ .../trading_app/rag/strategies.py             | 123 +++++++
+ .../trading_back/trading_app/rag_urls.py      |  12 +
+ .../trading_back/trading_app/rag_views.py     | 133 +++++++
+ .../trading_back/trading_app/serializers.py   |   8 +-
+ .../trading_back/trading_app/urls.py          |   7 +
+ frontend_react/src/App.jsx                    |  11 +
+ .../src/components/AskHermesDrawer.jsx        | 114 ++++++
+ frontend_react/src/components/Layout.jsx      |   2 +
+ frontend_react/src/components/RagAnswer.jsx   | 151 ++++++++
+ frontend_react/src/pages/Research.jsx         | 226 ++++++++++++
+ frontend_react/src/pages/Signals.jsx          |  24 +-
+ frontend_react/src/services/api.js            |  15 +
+ 37 files changed, 2510 insertions(+), 13 deletions(-)
+ create mode 100644 RAG_SETUP.md
+ create mode 100644 backend_django/trading_back/trading_app/data/index_events.csv
+ create mode 100644 backend_django/trading_back/trading_app/management/commands/ingest_documents.py
+ create mode 100644 backend_django/trading_back/trading_app/management/commands/ingest_filings.py
+ create mode 100644 backend_django/trading_back/trading_app/management/commands/rag_ask.py
+ create mode 100644 backend_django/trading_back/trading_app/management/commands/run_market_loop.py
+ create mode 100644 backend_django/trading_back/trading_app/management/commands/set_role.py
+ create mode 100644 backend_django/trading_back/trading_app/migrations/0008_rag_strategy_metrics_roles.py
+ create mode 100644 backend_django/trading_back/trading_app/permissions.py
+ create mode 100644 backend_django/trading_back/trading_app/rag/__init__.py
+ create mode 100644 backend_django/trading_back/trading_app/rag/chunking.py
+ create mode 100644 backend_django/trading_back/trading_app/rag/config.py
+ create mode 100644 backend_django/trading_back/trading_app/rag/edgar.py
+ create mode 100644 backend_django/trading_back/trading_app/rag/embeddings.py
+ create mode 100644 backend_django/trading_back/trading_app/rag/ingest.py
+ create mode 100644 backend_django/trading_back/trading_app/rag/llm.py
+ create mode 100644 backend_django/trading_back/trading_app/rag/retrieval.py
+ create mode 100644 backend_django/trading_back/trading_app/rag/service.py
+ create mode 100644 backend_django/trading_back/trading_app/rag/strategies.py
+ create mode 100644 backend_django/trading_back/trading_app/rag_urls.py
+ create mode 100644 backend_django/trading_back/trading_app/rag_views.py
+ create mode 100644 frontend_react/src/components/AskHermesDrawer.jsx
+ create mode 100644 frontend_react/src/components/RagAnswer.jsx
+ create mode 100644 frontend_react/src/pages/Research.jsx
+
+diff --git a/.gitignore b/.gitignore
+index faf7d9b..6bd77e2 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -4,3 +4,5 @@ db.sqlite3
+ .env
+ schema_from_sqlite.json
+ venv/
++node_modules/
++frontend_react/build/
+diff --git a/RAG_SETUP.md b/RAG_SETUP.md
+new file mode 100644
+index 0000000..167f835
+--- /dev/null
++++ b/RAG_SETUP.md
+@@ -0,0 +1,168 @@
++# RAG setup: filings + local LLM
++
++This adds the RAG part of the QuantLens proposal. SEC filings are split into
++paragraph chunks, embedded locally with `all-MiniLM-L6-v2`, and stored in Postgres
++with pgvector (`doc_chunk`). Questions are answered by a local Ollama model
++(`llama3`) that cites the filing passages it used. It also adds:
++
++- `strategy_metrics`: an audit trail of every pivot, next-day, screener and index-event result
++- `rag_query`: a log of every question and its answer
++- User roles: **retail** (default), **premium** (ML tools + RAG) and **admin** (ingestion)
++- `run_market_loop`: refreshes prices and emits Signal rows (index events, volume spikes, pivot breakouts)
++- UI: an **Ask Hermes** button on every Signal card and a new **Filing Research** page
++
++Everything runs on localhost. Nothing is sent to a cloud API.
++
++## 1. Pull and install (everyone)
++
++```bash
++git pull
++cd backend_django
++pip install -r requirements.txt
++```
++
++`sentence-transformers` installs PyTorch. On Windows/Linux, a CPU-only build is much smaller:
++`pip install torch --index-url https://download.pytorch.org/whl/cpu`, then run the line above.
++
++## 2. Settings (everyone)
++
++Add these lines to `backend_django/trading_back/.env` (see `.env.example`):
++
++```
++SEC_USER_AGENT="QuantLens student project your.email@school.edu"
++OLLAMA_URL=http://localhost:11434
++OLLAMA_MODEL=llama3
++```
++
++SEC rejects requests that don't send a name and email in `SEC_USER_AGENT`.
++
++## 3. Database (everyone)
++
++```bash
++cd backend_django
++docker compose up -d                 # same pgvector/pgvector:pg16 container as before
++cd trading_back
++python manage.py migrate             # 0008: pgvector, rag_document, doc_chunk, strategy_metrics, rag_query, user.role
++```
++
++The migration turns on the `vector` extension. The Docker image already has pgvector.
++On a **local** Postgres install, install pgvector first (Mac: `brew install pgvector`), or
++switch to Docker. The two DB-assignment indexes are now in migrations; if you
++created them by hand already, the migration leaves them alone.
++
++## 4. Local LLM (everyone who demos)
++
++Install Ollama from https://ollama.com, then:
++
++```bash
++ollama pull llama3        # ~4.7 GB, one time
++ollama serve              # the desktop app already does this
++```
++
++If Ollama isn't running, the app still works and shows the most relevant filing
++passages instead of a written answer.
++
++## 5. Give yourself access
++
++```bash
++python manage.py set_role you@example.com admin      # or premium
++python manage.py set_role --all-seeded premium       # seed_user_* accounts
++```
++
++Log out and back in so the frontend picks up the new role. New sign-ups are
++**retail**, which cannot use ML Strategies or RAG (this is the proposal's permission model).
++
++## 6. Load documents (one person, or each of us)
++
++```bash
++# 10-K + latest 10-Q for the stocks we demo (usually under a minute per ticker)
++python manage.py ingest_filings --symbols AAPL NVDA PLTR TSLA ENPH FSLR
++
++# every ticker in price_bar (ETFs are skipped: they don't file 10-Ks)
++python manage.py ingest_filings --universe
++
++# index methodology PDFs and announcements (download from S&P DJI / Nasdaq sites)
++python manage.py ingest_documents docs/methodology/ --doc-type methodology
++python manage.py ingest_documents docs/pltr_sp500_announcement.pdf --symbol PLTR --doc-type announcement
++```
++
++By default only Business, Risk Factors, MD&A, Market for Equity and Market Risk
++sections are kept, capped at 150 chunks per filing. Use `--all-sections` for whole
++filings. Downloads are cached in `trading_app/data/sec_cache/` (git-ignored).
++Admins can also ingest from the Filing Research page.
++
++Test from the terminal:
++
++```bash
++python manage.py rag_ask "What supply chain risks does Apple describe?" --symbol AAPL
++python manage.py rag_ask "export controls" --symbol NVDA --no-llm    # retrieval only
++```
++
++## 7. Signals loop
++
++Index additions and removals come from `trading_app/data/index_events.csv`. Add a
++row for each real announcement you want to track, taken from the S&P DJI or Nasdaq press release:
++
++```
++symbol,index_name,event_type,announcement_date,effective_date,source_url
++XYZ,S&P 500,ADD,2026-12-05,2026-12-22,https://...
++```
++
++```bash
++python manage.py run_market_loop --once          # one pass
++python manage.py run_market_loop --interval 300  # every 5 minutes, leave running in a terminal
++```
++
++Each pass refreshes prices from yfinance, creates index signals for every user,
++adds volume-spike (≥2× 20-day average) and pivot-breakout signals for holders, and
++logs every strategy result to `strategy_metrics`. Duplicate signals within 24 hours are skipped.
++
++## API
++
++| Method | Path | Who | Body / query |
++| --- | --- | --- | --- |
++| POST | `/api/rag/ask/` | premium | `{question, symbol?, signal_id?, k?}` |
++| POST | `/api/rag/signal-brief/<signal_id>/` | premium | `{question?, effective_date?}` |
++| GET | `/api/rag/documents/` | premium | `?symbol=AAPL` |
++| GET | `/api/rag/history/` | premium | |
++| GET | `/api/rag/status/` | any user | |
++| POST | `/api/rag/ingest/` | admin | `{symbols:[...], forms?, per_form?}` |
++| GET | `/api/strategy-metrics/` | premium | `?symbol=AAPL` |
++| POST | `/api/ml/*` | premium (was open) | unchanged |
++
++Answers contain `answer`, `sources` (`ref`, `section`, `filed_date`, `url`,
++`similarity`, `excerpt`), `strategies` (pivot, next_day, screener, index_event, volume)
++and `llm_used`.
++
++## Where the code is
++
++| Path | What |
++| --- | --- |
++| `trading_app/models.py` | `User.role`, `Document`, `DocChunk` (VectorField 384 + HNSW cosine index), `StrategyMetrics`, `RagQuery` |
++| `trading_app/migrations/0008_*.py` | Creates the above and enables pgvector |
++| `trading_app/rag/edgar.py` | SEC EDGAR client (ticker → CIK → filings), cached |
++| `trading_app/rag/chunking.py` | Filing HTML / PDF → section-tagged ~180-word chunks |
++| `trading_app/rag/embeddings.py` | sentence-transformers wrapper |
++| `trading_app/rag/retrieval.py` | pgvector cosine search |
++| `trading_app/rag/strategies.py` | Runs the 4 strategy classes on `price_bar`, logs `strategy_metrics` |
++| `trading_app/rag/llm.py` | Ollama client |
++| `trading_app/rag/service.py` | `ask()` and `signal_brief()`: prompt, answer, fallback, logging |
++| `trading_app/rag_views.py`, `rag_urls.py` | API above |
++| `trading_app/permissions.py` | `IsPremium`, `IsSystemAdmin` |
++| `management/commands/` | `ingest_filings`, `ingest_documents`, `rag_ask`, `set_role`, `run_market_loop` |
++| `frontend_react/src/components/AskHermesDrawer.jsx` | Side panel on Signal cards |
++| `frontend_react/src/components/RagAnswer.jsx` | Answer with clickable [n] citations + strategy chips |
++| `frontend_react/src/pages/Research.jsx` | Filing Research page |
++
++## Troubleshooting
++
++| Problem | Fix |
++| --- | --- |
++| `type "vector" does not exist` / `could not open extension control file` | Postgres has no pgvector. Use the Docker container from `docker-compose.yml`. |
++| `Set SEC_USER_AGENT in .env` | Add the line from step 2. |
++| SEC returns HTTP 403 | Your `SEC_USER_AGENT` needs a real email address in it. |
++| Answer says "Ollama is not reachable" | Start the Ollama app or run `ollama serve`. |
++| `Ollama has no model "llama3"` | `ollama pull llama3` |
++| 403 "needs a Premium Quant Analyst account" | `python manage.py set_role you@x.com premium`, then log in again. |
++| First question is slow | The embedding model downloads once (~90 MB), and llama3 takes 10-60 s per answer on CPU. |
++| No sources returned | Nothing ingested for that ticker yet. Check the Filing Research page's document list. |
+diff --git a/backend_django/requirements.txt b/backend_django/requirements.txt
+index 09c8c16..c3ab2e2 100644
+--- a/backend_django/requirements.txt
++++ b/backend_django/requirements.txt
+@@ -9,3 +9,9 @@ joblib==1.2.0
+ python-dotenv==1.0.0
+ yfinance==0.2.66
+ psycopg2-binary==2.9.10
++# RAG (filings + local LLM)
++pgvector==0.5.1
++sentence-transformers>=3.0,<6
++requests>=2.31
++beautifulsoup4>=4.12
++pypdf>=4.0
+diff --git a/backend_django/trading_back/.env.example b/backend_django/trading_back/.env.example
+index eb00b09..9b2a312 100644
+--- a/backend_django/trading_back/.env.example
++++ b/backend_django/trading_back/.env.example
+@@ -4,3 +4,13 @@ POSTGRES_USER=postgres
+ POSTGRES_PASSWORD=postgres
+ POSTGRES_HOST=localhost
+ POSTGRES_PORT=5432
++
++# --- RAG ---
++# SEC asks for a name + contact email on every request
++SEC_USER_AGENT="QuantLens student project your.email@school.edu"
++# Local LLM (install from https://ollama.com, then: ollama pull llama3)
++OLLAMA_URL=http://localhost:11434
++OLLAMA_MODEL=llama3
++# Embeddings run locally; first use downloads ~90 MB from Hugging Face
++EMBEDDING_MODEL=sentence-transformers/all-MiniLM-L6-v2
++RAG_TOP_K=6
+diff --git a/backend_django/trading_back/.gitignore b/backend_django/trading_back/.gitignore
+index f7275bb..a3ec77b 100644
+--- a/backend_django/trading_back/.gitignore
++++ b/backend_django/trading_back/.gitignore
+@@ -1 +1,2 @@
+ venv/
++trading_app/data/sec_cache/
+diff --git a/backend_django/trading_back/trading_app/admin.py b/backend_django/trading_back/trading_app/admin.py
+index b4ac575..b886f41 100644
+--- a/backend_django/trading_back/trading_app/admin.py
++++ b/backend_django/trading_back/trading_app/admin.py
+@@ -1,6 +1,6 @@
+ from django.contrib import admin
+ from django.contrib.auth.admin import UserAdmin
+-from .models import User, Transaction, Holding
++from .models import User, Transaction, Holding, Document, DocChunk, StrategyMetrics, RagQuery
+ 
+ 
+ @admin.register(User)
+@@ -8,14 +8,15 @@ class CustomUserAdmin(UserAdmin):
+     """
+     Custom admin interface for User model
+     """
+-    list_display = ('email', 'name', 'userid', 'balance', 'is_active', 'date_joined')
+-    list_filter = ('is_active', 'is_staff', 'date_joined')
++    list_display = ('email', 'name', 'userid', 'role', 'balance', 'is_active', 'date_joined')
++    list_filter = ('role', 'is_active', 'is_staff', 'date_joined')
++    list_editable = ('role',)
+     search_fields = ('email', 'name', 'userid')
+     ordering = ('email',)
+     
+     fieldsets = (
+         (None, {'fields': ('email', 'password')}),
+-        ('Personal info', {'fields': ('name', 'userid', 'balance')}),
++        ('Personal info', {'fields': ('name', 'userid', 'balance', 'role')}),
+         ('Permissions', {'fields': ('is_active', 'is_staff', 'is_superuser', 'groups', 'user_permissions')}),
+         ('Important dates', {'fields': ('last_login', 'date_joined')}),
+     )
+@@ -76,3 +77,32 @@ class HoldingAdmin(admin.ModelAdmin):
+             'classes': ('collapse',)
+         }),
+     )
++
++
++
++@admin.register(Document)
++class DocumentAdmin(admin.ModelAdmin):
++    list_display = ('symbol', 'doc_type', 'title', 'filed_date', 'created_at')
++    list_filter = ('doc_type',)
++    search_fields = ('symbol', 'title')
++
++
++@admin.register(DocChunk)
++class DocChunkAdmin(admin.ModelAdmin):
++    list_display = ('document', 'chunk_index', 'section', 'token_count')
++    list_filter = ('document__doc_type',)
++    search_fields = ('symbol', 'content')
++    exclude = ('embedding',)
++
++
++@admin.register(StrategyMetrics)
++class StrategyMetricsAdmin(admin.ModelAdmin):
++    list_display = ('symbol', 'strategy', 'output_signal', 'confidence', 'target_price', 'created_at')
++    list_filter = ('strategy',)
++    search_fields = ('symbol',)
++
++
++@admin.register(RagQuery)
++class RagQueryAdmin(admin.ModelAdmin):
++    list_display = ('symbol', 'question', 'model', 'latency_ms', 'created_at')
++    search_fields = ('symbol', 'question')
+diff --git a/backend_django/trading_back/trading_app/data/index_events.csv b/backend_django/trading_back/trading_app/data/index_events.csv
+new file mode 100644
+index 0000000..a7bd7f6
+--- /dev/null
++++ b/backend_django/trading_back/trading_app/data/index_events.csv
+@@ -0,0 +1 @@
++symbol,index_name,event_type,announcement_date,effective_date,source_url
+diff --git a/backend_django/trading_back/trading_app/management/commands/ingest_documents.py b/backend_django/trading_back/trading_app/management/commands/ingest_documents.py
+new file mode 100644
+index 0000000..f1632ff
+--- /dev/null
++++ b/backend_django/trading_back/trading_app/management/commands/ingest_documents.py
+@@ -0,0 +1,47 @@
++"""
++Ingest local files: index methodology PDFs, index announcements, Kaggle text, etc.
++
++    python manage.py ingest_documents docs/sp-us-indices-methodology.pdf --doc-type methodology
++    python manage.py ingest_documents docs/announcements/ --doc-type announcement
++    python manage.py ingest_documents notes/pltr_addition.txt --symbol PLTR --doc-type announcement
++
++Index-wide documents (no --symbol) are searched alongside every ticker.
++"""
++from pathlib import Path
++
++from django.core.management.base import BaseCommand, CommandError
++
++from trading_app.models import Document
++from trading_app.rag import ingest
++
++TYPES = [t for t, _ in Document.DOC_TYPES]
++EXTS = {'.pdf', '.txt', '.md', '.htm', '.html'}
++
++
++class Command(BaseCommand):
++    help = 'Ingest local PDF/HTML/TXT/MD files into doc_chunk'
++
++    def add_arguments(self, p):
++        p.add_argument('paths', nargs='+', help='Files or folders')
++        p.add_argument('--doc-type', default='other', choices=TYPES)
++        p.add_argument('--symbol', default='', help='Ticker the file is about; omit for index-wide docs')
++        p.add_argument('--max-chunks', type=int, default=None)
++        p.add_argument('--replace', action='store_true')
++
++    def handle(self, *a, **o):
++        files = []
++        for raw in o['paths']:
++            path = Path(raw)
++            if path.is_dir():
++                files += sorted(f for f in path.rglob('*') if f.suffix.lower() in EXTS)
++            elif path.exists():
++                files.append(path)
++            else:
++                raise CommandError(f'Not found: {raw}')
++        for f in files:
++            try:
++                doc, created, n = ingest.ingest_file(f, symbol=o['symbol'], doc_type=o['doc_type'],
++                                                     max_chunks=o['max_chunks'], replace=o['replace'])
++                self.stdout.write(f'  {f.name}: {n} chunks' if created else f'  {f.name}: already stored')
++            except Exception as e:
++                self.stdout.write(self.style.WARNING(f'  {f.name}: FAILED - {e}'))
+diff --git a/backend_django/trading_back/trading_app/management/commands/ingest_filings.py b/backend_django/trading_back/trading_app/management/commands/ingest_filings.py
+new file mode 100644
+index 0000000..9fc17fd
+--- /dev/null
++++ b/backend_django/trading_back/trading_app/management/commands/ingest_filings.py
+@@ -0,0 +1,47 @@
++"""
++Download recent 10-K / 10-Q filings from SEC EDGAR, chunk, embed and store them.
++
++    python manage.py ingest_filings --symbols AAPL NVDA PLTR
++    python manage.py ingest_filings --universe                  # every ticker in price_bar
++    python manage.py ingest_filings --symbols TSLA --forms 10-K 10-Q 8-K --per-form 2
++    python manage.py ingest_filings --symbols AAPL --all-sections --replace
++
++Needs SEC_USER_AGENT in .env. Re-running skips filings already stored.
++"""
++from django.core.management.base import BaseCommand, CommandError
++
++from trading_app.models import PriceBar
++from trading_app.rag import ingest
++from trading_app.rag.embeddings import backend_name
++
++
++class Command(BaseCommand):
++    help = 'Ingest SEC EDGAR filings into doc_chunk (pgvector)'
++
++    def add_arguments(self, p):
++        p.add_argument('--symbols', nargs='+', default=[])
++        p.add_argument('--universe', action='store_true', help='All tickers that have price_bar rows')
++        p.add_argument('--forms', nargs='+', default=['10-K', '10-Q'])
++        p.add_argument('--per-form', type=int, default=1, help='How many of each form, newest first')
++        p.add_argument('--max-chunks', type=int, default=150, help='Cap per filing')
++        p.add_argument('--all-sections', action='store_true',
++                       help='Embed the whole filing, not just Business / Risk Factors / MD&A / Market')
++        p.add_argument('--replace', action='store_true', help='Re-ingest filings already stored')
++
++    def handle(self, *a, **o):
++        symbols = [s.upper() for s in o['symbols']]
++        if o['universe']:
++            symbols += list(PriceBar.objects.values_list('symbol', flat=True).distinct())
++        symbols = sorted(set(symbols))
++        if not symbols:
++            raise CommandError('Give --symbols or --universe')
++        self.stdout.write(f'Embedding model: {backend_name()}')
++        self.stdout.write(f'Ingesting {", ".join(o["forms"])} for {len(symbols)} tickers...')
++        s = ingest.ingest_edgar(symbols, forms=tuple(o['forms']), per_form=o['per_form'],
++                                sections=None if o['all_sections'] else 'default',
++                                max_chunks=o['max_chunks'], replace=o['replace'], log=self.stdout.write)
++        self.stdout.write(self.style.SUCCESS(f'Stored {s["documents"]} filings, {s["chunks"]} chunks.'))
++        if s['skipped']:
++            self.stdout.write(f'No filings (ETFs etc.): {", ".join(s["skipped"])}')
++        for e in s['errors']:
++            self.stdout.write(self.style.WARNING(e))
+diff --git a/backend_django/trading_back/trading_app/management/commands/rag_ask.py b/backend_django/trading_back/trading_app/management/commands/rag_ask.py
+new file mode 100644
+index 0000000..ff452ec
+--- /dev/null
++++ b/backend_django/trading_back/trading_app/management/commands/rag_ask.py
+@@ -0,0 +1,37 @@
++"""
++Ask the RAG pipeline from the terminal (handy for testing and for the demo).
++
++    python manage.py rag_ask "What supply chain risks does Apple describe?" --symbol AAPL
++    python manage.py rag_ask "..." --symbol NVDA --no-llm      # retrieval only
++"""
++import json
++
++from django.core.management.base import BaseCommand
++
++from trading_app.rag import retrieval, service
++
++
++class Command(BaseCommand):
++    help = 'Ask a question against the ingested filings'
++
++    def add_arguments(self, p):
++        p.add_argument('question')
++        p.add_argument('--symbol')
++        p.add_argument('-k', type=int, default=6)
++        p.add_argument('--no-llm', action='store_true', help='Only show retrieved chunks')
++        p.add_argument('--json', action='store_true')
++
++    def handle(self, *a, **o):
++        if o['no_llm']:
++            for r in retrieval.search(o['question'], symbol=o['symbol'], k=o['k']):
++                self.stdout.write(f"[{r['similarity']:.3f}] {r['symbol']} {r['doc_type']} {r['section']}\n"
++                                  f"    {r['content'][:300]}\n")
++            return
++        res = service.ask(o['question'], symbol=o['symbol'], k=o['k'])
++        if o['json']:
++            self.stdout.write(json.dumps(res, default=str, indent=2))
++            return
++        self.stdout.write(res['answer'] + '\n')
++        for s in res['sources']:
++            self.stdout.write(f"  [{s['ref']}] {s['symbol']} {s['doc_type']} {s['filed_date']} "
++                              f"{s['section']} (similarity {s['similarity']})")
+diff --git a/backend_django/trading_back/trading_app/management/commands/run_market_loop.py b/backend_django/trading_back/trading_app/management/commands/run_market_loop.py
+new file mode 100644
+index 0000000..043dbf2
+--- /dev/null
++++ b/backend_django/trading_back/trading_app/management/commands/run_market_loop.py
+@@ -0,0 +1,166 @@
++"""
++The background inference loop from the proposal.
++
++Each pass:
++  1. pulls the latest daily bars from yfinance into price_bar and updates holding prices
++  2. turns rows in data/index_events.csv into index addition/removal Signals for every user
++  3. runs the strategies per symbol (logged to strategy_metrics) and emits
++     volume-spike and pivot-breakout Signals to users who hold that stock
++
++    python manage.py run_market_loop --once
++    python manage.py run_market_loop --interval 300          # every 5 minutes until Ctrl+C
++    python manage.py run_market_loop --once --no-fetch       # use stored prices only
++"""
++import csv
++import time
++from datetime import date, timedelta
++from decimal import Decimal
++from pathlib import Path
++
++from django.core.management.base import BaseCommand
++from django.utils import timezone
++
++from trading_app.ml_models.index_rebalancing import IndexRebalancingStrategy
++from trading_app.models import Holding, PriceBar, Signal, User
++from trading_app.rag import strategies
++
++EVENTS_CSV = Path(__file__).resolve().parents[2] / 'data' / 'index_events.csv'
++_index = IndexRebalancingStrategy()
++
++
++def _dec(x):
++    return Decimal(str(round(float(x), 4)))
++
++
++class Command(BaseCommand):
++    help = 'Refresh prices, run strategies and emit Signal rows'
++
++    def add_arguments(self, p):
++        p.add_argument('--once', action='store_true')
++        p.add_argument('--interval', type=int, default=300, help='Seconds between passes')
++        p.add_argument('--no-fetch', action='store_true', help='Do not call yfinance')
++        p.add_argument('--symbols', nargs='+', default=[], help='Extra tickers to watch')
++        p.add_argument('--events', default=str(EVENTS_CSV))
++
++    def handle(self, *a, **o):
++        while True:
++            self.run_pass(o)
++            if o['once']:
++                return
++            self.stdout.write(f'Sleeping {o["interval"]}s (Ctrl+C to stop)')
++            time.sleep(o['interval'])
++
++    def run_pass(self, o):
++        t0 = time.time()
++        events = self.read_events(o['events'])
++        held = set(Holding.objects.values_list('stock', flat=True))
++        symbols = sorted(held | {e['symbol'] for e in events} | {s.upper() for s in o['symbols']})
++        self.stdout.write(f'[{timezone.now():%H:%M:%S}] {len(symbols)} symbols, {len(events)} index events')
++        if symbols and not o['no_fetch']:
++            self.refresh_prices(symbols)
++        created = self.index_event_signals(events) + self.strategy_signals(symbols)
++        self.stdout.write(self.style.SUCCESS(f'  {created} new signals in {time.time() - t0:.1f}s'))
++
++    # 1. prices -------------------------------------------------------------
++    def refresh_prices(self, symbols):
++        try:
++            import yfinance as yf
++            raw = yf.download(symbols, period='5d', interval='1d', group_by='ticker',
++                              auto_adjust=False, threads=True, progress=False)
++        except Exception as e:
++            self.stdout.write(self.style.WARNING(f'  yfinance failed: {e}'))
++            return
++        n = 0
++        for sym in symbols:
++            try:
++                df = (raw[sym] if len(symbols) > 1 else raw).dropna(how='all')
++            except KeyError:
++                continue
++            if hasattr(df.columns, 'levels'):
++                df.columns = df.columns.get_level_values(-1)
++            for idx, r in df.iterrows():
++                if r.isna().any():
++                    continue
++                PriceBar.objects.update_or_create(symbol=sym, date=idx.date(), defaults=dict(
++                    open=_dec(r['Open']), high=_dec(r['High']), low=_dec(r['Low']),
++                    close=_dec(r['Close']), volume=int(r['Volume'])))
++                n += 1
++            if len(df):
++                Holding.objects.filter(stock=sym).update(current_price=_dec(df['Close'].iloc[-1]))
++        self.stdout.write(f'  refreshed {n} price bars')
++
++    # 2. index events -------------------------------------------------------
++    def read_events(self, path):
++        path = Path(path)
++        if not path.exists():
++            return []
++        out = []
++        with path.open(newline='') as fh:
++            for row in csv.DictReader(fh):
++                try:
++                    out.append({'symbol': row['symbol'].strip().upper(), 'index': row['index_name'].strip(),
++                                'event_type': row['event_type'].strip().upper(),
++                                'announced': date.fromisoformat(row['announcement_date'].strip()),
++                                'effective': date.fromisoformat(row['effective_date'].strip()),
++                                'source': (row.get('source_url') or '').strip()})
++                except (KeyError, ValueError):
++                    self.stdout.write(self.style.WARNING(f'  bad row in {path.name}: {row}'))
++        return out
++
++    def index_event_signals(self, events):
++        today = date.today()
++        users = list(User.objects.filter(is_active=True))
++        created = 0
++        for e in events:
++            if not (e['announced'] <= today <= e['effective'] + timedelta(days=3)):
++                continue  # only live events
++            last = PriceBar.objects.filter(symbol=e['symbol']).order_by('-date').first()
++            price = float(last.close) if last else None
++            verb = 'added to' if e['event_type'] == 'ADD' else 'removed from'
++            title = f"{e['symbol']} to be {verb} the {e['index']}"
++            analysis = _index.analyze_event(e['symbol'], 'ADD' if e['event_type'] == 'ADD' else 'DELETE',
++                                            e['announced'].isoformat(), e['effective'].isoformat(),
++                                            price or 0.0, e['index']) if price else {}
++            action = {'BUY': 'buy', 'SELL': 'sell', 'SHORT': 'sell', 'HOLD': 'hold'}.get(
++                analysis.get('action'), 'watch')
++            desc = (f"Announced {e['announced']:%b %d}, effective {e['effective']:%b %d}. "
++                    f"{analysis.get('rationale', '')}").strip()
++            for u in users:
++                if Signal.objects.filter(user=u, stock=e['symbol'], title=title).exists():
++                    continue
++                Signal.objects.create(
++                    user=u, stock=e['symbol'], title=title, description=desc, index_name=e['index'],
++                    signal_type='index_addition' if e['event_type'] == 'ADD' else 'index_removal',
++                    action=action, current_price=_dec(price) if price else None)
++                created += 1
++        return created
++
++    # 3. strategy-driven signals ---------------------------------------------
++    def strategy_signals(self, symbols):
++        created = 0
++        since = timezone.now() - timedelta(hours=24)
++        for sym in symbols:
++            res = strategies.run_all(sym, fetch_market_cap=False, allow_fetch=False)
++            if 'pivot' not in res:
++                continue
++            holders = User.objects.filter(holdings__stock=sym, is_active=True).distinct()
++            price = res['pivot']['current_price']
++            candidates = []
++            ratio = res['volume'].get('ratio') or 0
++            if ratio >= 2:
++                candidates.append(('volume_spike', 'watch', f'{sym} volume spike ({ratio}x average)',
++                                   f"Volume {res['volume']['latest']:,} vs 20-day average "
++                                   f"{res['volume']['avg_20d']:,}. Next-day model: "
++                                   f"{res['next_day']['prediction']} ({res['next_day']['confidence']}%)."))
++            if res['pivot']['signal'] in ('STRONG_BUY', 'STRONG_SELL'):
++                buy = res['pivot']['signal'] == 'STRONG_BUY'
++                candidates.append(('price_target', 'buy' if buy else 'sell',
++                                   f"{sym} broke {'above R2' if buy else 'below S2'}", res['pivot']['description']))
++            for u in holders:
++                for stype, action, title, desc in candidates:
++                    if Signal.objects.filter(user=u, stock=sym, signal_type=stype, created_at__gte=since).exists():
++                        continue
++                    Signal.objects.create(user=u, stock=sym, signal_type=stype, action=action, title=title,
++                                          description=desc, current_price=_dec(price))
++                    created += 1
++        return created
+diff --git a/backend_django/trading_back/trading_app/management/commands/set_role.py b/backend_django/trading_back/trading_app/management/commands/set_role.py
+new file mode 100644
+index 0000000..3ccb967
+--- /dev/null
++++ b/backend_django/trading_back/trading_app/management/commands/set_role.py
+@@ -0,0 +1,31 @@
++"""
++Change a user's access tier.
++
++    python manage.py set_role you@example.com premium
++    python manage.py set_role admin@example.com admin
++    python manage.py set_role --all-seeded premium      # seed_user_* accounts
++"""
++from django.core.management.base import BaseCommand, CommandError
++
++from trading_app.models import User
++
++
++class Command(BaseCommand):
++    help = 'Set a user role: retail, premium or admin'
++
++    def add_arguments(self, p):
++        p.add_argument('email', nargs='?')
++        p.add_argument('role', choices=[r for r, _ in User.ROLE_CHOICES])
++        p.add_argument('--all-seeded', action='store_true')
++
++    def handle(self, *a, **o):
++        if o['all_seeded']:
++            n = User.objects.filter(email__endswith='@hermes.test').update(role=o['role'])
++            self.stdout.write(self.style.SUCCESS(f'{n} seeded users are now {o["role"]}'))
++            return
++        if not o['email']:
++            raise CommandError('Give an email or --all-seeded')
++        n = User.objects.filter(email__iexact=o['email']).update(role=o['role'])
++        if not n:
++            raise CommandError(f'No user with email {o["email"]}')
++        self.stdout.write(self.style.SUCCESS(f'{o["email"]} is now {o["role"]}'))
+diff --git a/backend_django/trading_back/trading_app/migrations/0008_rag_strategy_metrics_roles.py b/backend_django/trading_back/trading_app/migrations/0008_rag_strategy_metrics_roles.py
+new file mode 100644
+index 0000000..a213af0
+--- /dev/null
++++ b/backend_django/trading_back/trading_app/migrations/0008_rag_strategy_metrics_roles.py
+@@ -0,0 +1,325 @@
++# Generated by Django 4.2.30 on 2026-12-10 04:38
++
++from django.conf import settings
++from django.db import migrations, models
++import django.db.models.deletion
++import pgvector.django.indexes
++import pgvector.django.vector
++from pgvector.django import VectorExtension
++
++
++class Migration(migrations.Migration):
++
++    dependencies = [
++        ("trading_app", "0007_pricebar"),
++    ]
++
++    operations = [
++        # Turns on pgvector. The pgvector/pgvector Docker image already has it installed.
++        VectorExtension(),
++        migrations.CreateModel(
++            name="DocChunk",
++            fields=[
++                (
++                    "id",
++                    models.BigAutoField(
++                        auto_created=True,
++                        primary_key=True,
++                        serialize=False,
++                        verbose_name="ID",
++                    ),
++                ),
++                (
++                    "symbol",
++                    models.CharField(
++                        blank=True,
++                        default="",
++                        help_text="Copied from the document so searches can filter without a join",
++                        max_length=10,
++                    ),
++                ),
++                ("chunk_index", models.PositiveIntegerField()),
++                (
++                    "section",
++                    models.CharField(
++                        blank=True,
++                        default="",
++                        help_text="Filing section, e.g. 'Item 1A. Risk Factors'",
++                        max_length=120,
++                    ),
++                ),
++                ("content", models.TextField()),
++                ("token_count", models.PositiveIntegerField(default=0)),
++                ("embedding", pgvector.django.vector.VectorField(dimensions=384)),
++            ],
++            options={
++                "db_table": "doc_chunk",
++                "ordering": ["document", "chunk_index"],
++            },
++        ),
++        migrations.CreateModel(
++            name="Document",
++            fields=[
++                (
++                    "id",
++                    models.BigAutoField(
++                        auto_created=True,
++                        primary_key=True,
++                        serialize=False,
++                        verbose_name="ID",
++                    ),
++                ),
++                (
++                    "symbol",
++                    models.CharField(
++                        blank=True,
++                        default="",
++                        help_text="Ticker this document is about; blank for index-wide docs",
++                        max_length=10,
++                    ),
++                ),
++                (
++                    "doc_type",
++                    models.CharField(
++                        choices=[
++                            ("10-K", "Annual report (10-K)"),
++                            ("10-Q", "Quarterly report (10-Q)"),
++                            ("8-K", "Current report (8-K)"),
++                            ("methodology", "Index methodology"),
++                            ("announcement", "Index / corporate announcement"),
++                            ("other", "Other"),
++                        ],
++                        max_length=20,
++                    ),
++                ),
++                ("title", models.CharField(max_length=300)),
++                ("source_url", models.URLField(blank=True, default="", max_length=500)),
++                (
++                    "source_id",
++                    models.CharField(
++                        help_text="SEC accession number or file hash; prevents double ingestion",
++                        max_length=120,
++                        unique=True,
++                    ),
++                ),
++                ("filed_date", models.DateField(blank=True, null=True)),
++                ("created_at", models.DateTimeField(auto_now_add=True)),
++            ],
++            options={
++                "db_table": "rag_document",
++                "ordering": ["-filed_date", "-created_at"],
++            },
++        ),
++        migrations.CreateModel(
++            name="RagQuery",
++            fields=[
++                (
++                    "id",
++                    models.BigAutoField(
++                        auto_created=True,
++                        primary_key=True,
++                        serialize=False,
++                        verbose_name="ID",
++                    ),
++                ),
++                ("symbol", models.CharField(blank=True, default="", max_length=10)),
++                ("question", models.TextField()),
++                ("answer", models.TextField(blank=True, default="")),
++                ("chunk_ids", models.JSONField(default=list)),
++                ("model", models.CharField(blank=True, default="", max_length=60)),
++                ("latency_ms", models.PositiveIntegerField(default=0)),
++                ("created_at", models.DateTimeField(auto_now_add=True)),
++            ],
++            options={
++                "db_table": "rag_query",
++                "ordering": ["-created_at"],
++            },
++        ),
++        migrations.CreateModel(
++            name="StrategyMetrics",
++            fields=[
++                (
++                    "id",
++                    models.BigAutoField(
++                        auto_created=True,
++                        primary_key=True,
++                        serialize=False,
++                        verbose_name="ID",
++                    ),
++                ),
++                ("symbol", models.CharField(max_length=10)),
++                (
++                    "strategy",
++                    models.CharField(
++                        choices=[
++                            ("pivot", "Pivot Point"),
++                            ("next_day", "Next-Day Predictor"),
++                            ("screener", "Stock Screener"),
++                            ("index_event", "Index Rebalancing"),
++                        ],
++                        max_length=20,
++                    ),
++                ),
++                (
++                    "output_signal",
++                    models.CharField(
++                        blank=True,
++                        default="",
++                        help_text="e.g. BUY, HOLD_BULLISH, UP, STRONG_CANDIDATE",
++                        max_length=40,
++                    ),
++                ),
++                ("confidence", models.FloatField(blank=True, null=True)),
++                (
++                    "target_price",
++                    models.DecimalField(
++                        blank=True, decimal_places=4, max_digits=14, null=True
++                    ),
++                ),
++                (
++                    "risk_rating",
++                    models.CharField(blank=True, default="", max_length=20),
++                ),
++                (
++                    "payload",
++                    models.JSONField(default=dict, help_text="Full strategy output"),
++                ),
++                ("created_at", models.DateTimeField(auto_now_add=True)),
++            ],
++            options={
++                "verbose_name_plural": "Strategy metrics",
++                "db_table": "strategy_metrics",
++                "ordering": ["-created_at"],
++            },
++        ),
++        migrations.AddField(
++            model_name="user",
++            name="role",
++            field=models.CharField(
++                choices=[
++                    ("retail", "Retail Trader"),
++                    ("premium", "Premium Quant Analyst"),
++                    ("admin", "System Admin"),
++                ],
++                default="retail",
++                help_text="Retail = read-only metrics; Premium = ML tools + RAG; Admin = ingestion and management",
++                max_length=10,
++            ),
++        ),
++        # These two indexes come from db_assignment/candidate_indexes.sql. Some of us
++        # already created them by hand, so the SQL only creates them if missing.
++        migrations.SeparateDatabaseAndState(
++            state_operations=[
++                migrations.AddIndex(
++                    model_name="pricebar",
++                    index=models.Index(fields=["date"], name="price_bar_date_idx"),
++                ),
++                migrations.AddIndex(
++                    model_name="signal",
++                    index=models.Index(
++                        condition=models.Q(("is_active", True), ("is_read", False)),
++                        fields=["user"],
++                        name="signal_unread_active_idx",
++                    ),
++                ),
++            ],
++            database_operations=[
++                migrations.RunSQL(
++                    sql="CREATE INDEX IF NOT EXISTS price_bar_date_idx ON price_bar (date);",
++                    reverse_sql="DROP INDEX IF EXISTS price_bar_date_idx;",
++                ),
++                migrations.RunSQL(
++                    sql=(
++                        "CREATE INDEX IF NOT EXISTS signal_unread_active_idx "
++                        "ON trading_signal (user_id) WHERE (is_active AND NOT is_read);"
++                    ),
++                    reverse_sql="DROP INDEX IF EXISTS signal_unread_active_idx;",
++                ),
++            ],
++        ),
++        migrations.AddField(
++            model_name="strategymetrics",
++            name="signal",
++            field=models.ForeignKey(
++                blank=True,
++                null=True,
++                on_delete=django.db.models.deletion.SET_NULL,
++                related_name="strategy_metrics",
++                to="trading_app.signal",
++            ),
++        ),
++        migrations.AddField(
++            model_name="strategymetrics",
++            name="user",
++            field=models.ForeignKey(
++                blank=True,
++                null=True,
++                on_delete=django.db.models.deletion.SET_NULL,
++                related_name="strategy_metrics",
++                to=settings.AUTH_USER_MODEL,
++            ),
++        ),
++        migrations.AddField(
++            model_name="ragquery",
++            name="signal",
++            field=models.ForeignKey(
++                blank=True,
++                null=True,
++                on_delete=django.db.models.deletion.SET_NULL,
++                related_name="rag_queries",
++                to="trading_app.signal",
++            ),
++        ),
++        migrations.AddField(
++            model_name="ragquery",
++            name="user",
++            field=models.ForeignKey(
++                blank=True,
++                null=True,
++                on_delete=django.db.models.deletion.SET_NULL,
++                related_name="rag_queries",
++                to=settings.AUTH_USER_MODEL,
++            ),
++        ),
++        migrations.AddIndex(
++            model_name="document",
++            index=models.Index(
++                fields=["symbol", "doc_type"], name="rag_doc_symbol_type_idx"
++            ),
++        ),
++        migrations.AddField(
++            model_name="docchunk",
++            name="document",
++            field=models.ForeignKey(
++                on_delete=django.db.models.deletion.CASCADE,
++                related_name="chunks",
++                to="trading_app.document",
++            ),
++        ),
++        migrations.AddIndex(
++            model_name="strategymetrics",
++            index=models.Index(
++                fields=["symbol", "-created_at"], name="strat_metrics_symbol_time_idx"
++            ),
++        ),
++        migrations.AddIndex(
++            model_name="docchunk",
++            index=models.Index(fields=["symbol"], name="doc_chunk_symbol_idx"),
++        ),
++        migrations.AddIndex(
++            model_name="docchunk",
++            index=pgvector.django.indexes.HnswIndex(
++                ef_construction=64,
++                fields=["embedding"],
++                m=16,
++                name="doc_chunk_embedding_hnsw",
++                opclasses=["vector_cosine_ops"],
++            ),
++        ),
++        migrations.AddConstraint(
++            model_name="docchunk",
++            constraint=models.UniqueConstraint(
++                fields=("document", "chunk_index"), name="uniq_doc_chunk_position"
++            ),
++        ),
++    ]
+diff --git a/backend_django/trading_back/trading_app/ml_views.py b/backend_django/trading_back/trading_app/ml_views.py
+index 8116d5a..6c59bcd 100644
+--- a/backend_django/trading_back/trading_app/ml_views.py
++++ b/backend_django/trading_back/trading_app/ml_views.py
+@@ -3,7 +3,7 @@ ML Model API Views
+ """
+ 
+ from rest_framework.decorators import api_view, permission_classes
+-from rest_framework.permissions import AllowAny
++from .permissions import IsPremium
+ from rest_framework.response import Response
+ from rest_framework import status
+ 
+@@ -20,7 +20,7 @@ index_strategy = IndexRebalancingStrategy()
+ 
+ 
+ @api_view(['POST'])
+-@permission_classes([AllowAny])
++@permission_classes([IsPremium])
+ def pivot_analysis(request):
+     """
+     Pivot Point Analysis
+@@ -40,7 +40,7 @@ def pivot_analysis(request):
+ 
+ 
+ @api_view(['POST'])
+-@permission_classes([AllowAny])
++@permission_classes([IsPremium])
+ def next_day_prediction(request):
+     """
+     Next-Day Price Prediction
+@@ -70,7 +70,7 @@ def next_day_prediction(request):
+ 
+ 
+ @api_view(['POST'])
+-@permission_classes([AllowAny])
++@permission_classes([IsPremium])
+ def stock_screener_analysis(request):
+     """
+     Stock Screener for Index Addition
+@@ -94,7 +94,7 @@ def stock_screener_analysis(request):
+ 
+ 
+ @api_view(['POST'])
+-@permission_classes([AllowAny])
++@permission_classes([IsPremium])
+ def index_rebalancing_analysis(request):
+     """
+     Index Reconstitution Event Analysis
+diff --git a/backend_django/trading_back/trading_app/models.py b/backend_django/trading_back/trading_app/models.py
+index c197787..815ba52 100644
+--- a/backend_django/trading_back/trading_app/models.py
++++ b/backend_django/trading_back/trading_app/models.py
+@@ -3,6 +3,11 @@ from django.contrib.auth.models import AbstractUser
+ from django.core.validators import MinValueValidator
+ from decimal import Decimal
+ 
++from pgvector.django import HnswIndex, VectorField
++
++# all-MiniLM-L6-v2 produces 384-dimensional sentence embeddings.
++EMBEDDING_DIM = 384
++
+ 
+ class User(AbstractUser):
+     """
+@@ -32,6 +37,30 @@ class User(AbstractUser):
+     # Override the default username field to use email
+     USERNAME_FIELD = 'email'
+     REQUIRED_FIELDS = ['username', 'name']  # userid is auto-generated, not required in form
++
++    # Access tiers from the project proposal
++    ROLE_RETAIL = 'retail'
++    ROLE_PREMIUM = 'premium'
++    ROLE_ADMIN = 'admin'
++    ROLE_CHOICES = [
++        (ROLE_RETAIL, 'Retail Trader'),
++        (ROLE_PREMIUM, 'Premium Quant Analyst'),
++        (ROLE_ADMIN, 'System Admin'),
++    ]
++    role = models.CharField(
++        max_length=10,
++        choices=ROLE_CHOICES,
++        default=ROLE_RETAIL,
++        help_text="Retail = read-only metrics; Premium = ML tools + RAG; Admin = ingestion and management",
++    )
++
++    @property
++    def is_premium(self):
++        return self.is_superuser or self.role in (self.ROLE_PREMIUM, self.ROLE_ADMIN)
++
++    @property
++    def is_system_admin(self):
++        return self.is_superuser or self.role == self.ROLE_ADMIN
+     
+     class Meta:
+         db_table = 'trading_user'
+@@ -334,6 +363,11 @@ class Signal(models.Model):
+     
+     class Meta:
+         db_table = 'trading_signal'
++        indexes = [
++            # Partial index for the unread badge query (DB assignment, Q2)
++            models.Index(fields=['user'], name='signal_unread_active_idx',
++                         condition=models.Q(is_read=False, is_active=True)),
++        ]
+         ordering = ['-created_at']
+         verbose_name = 'Signal'
+         verbose_name_plural = 'Signals'
+@@ -498,6 +532,136 @@ class PriceBar(models.Model):
+         constraints = [
+             models.UniqueConstraint(fields=['symbol', 'date'], name='uniq_price_bar_symbol_date'),
+         ]
++        indexes = [
++            # Date-range scans across all symbols (DB assignment, Q3)
++            models.Index(fields=['date'], name='price_bar_date_idx'),
++        ]
+ 
+     def __str__(self):
+         return f"{self.symbol} {self.date} close={self.close}"
++
++
++# ---------------------------------------------------------------------------
++# RAG: filings and other documents, split into chunks with vector embeddings
++# ---------------------------------------------------------------------------
++
++class Document(models.Model):
++    """
++    One source document: an SEC filing, an index methodology PDF, or an announcement.
++    """
++    DOC_TYPES = [
++        ('10-K', 'Annual report (10-K)'),
++        ('10-Q', 'Quarterly report (10-Q)'),
++        ('8-K', 'Current report (8-K)'),
++        ('methodology', 'Index methodology'),
++        ('announcement', 'Index / corporate announcement'),
++        ('other', 'Other'),
++    ]
++
++    symbol = models.CharField(max_length=10, blank=True, default='',
++                              help_text="Ticker this document is about; blank for index-wide docs")
++    doc_type = models.CharField(max_length=20, choices=DOC_TYPES)
++    title = models.CharField(max_length=300)
++    source_url = models.URLField(max_length=500, blank=True, default='')
++    source_id = models.CharField(max_length=120, unique=True,
++                                 help_text="SEC accession number or file hash; prevents double ingestion")
++    filed_date = models.DateField(null=True, blank=True)
++    created_at = models.DateTimeField(auto_now_add=True)
++
++    class Meta:
++        db_table = 'rag_document'
++        ordering = ['-filed_date', '-created_at']
++        indexes = [models.Index(fields=['symbol', 'doc_type'], name='rag_doc_symbol_type_idx')]
++
++    def __str__(self):
++        return f"{self.symbol or 'INDEX'} {self.doc_type} {self.filed_date or ''}".strip()
++
++
++class DocChunk(models.Model):
++    """
++    A paragraph-sized piece of a Document with its embedding (pgvector).
++    """
++    document = models.ForeignKey(Document, on_delete=models.CASCADE, related_name='chunks')
++    symbol = models.CharField(max_length=10, blank=True, default='',
++                              help_text="Copied from the document so searches can filter without a join")
++    chunk_index = models.PositiveIntegerField()
++    section = models.CharField(max_length=120, blank=True, default='',
++                               help_text="Filing section, e.g. 'Item 1A. Risk Factors'")
++    content = models.TextField()
++    token_count = models.PositiveIntegerField(default=0)
++    embedding = VectorField(dimensions=EMBEDDING_DIM)
++
++    class Meta:
++        db_table = 'doc_chunk'
++        ordering = ['document', 'chunk_index']
++        constraints = [
++            models.UniqueConstraint(fields=['document', 'chunk_index'], name='uniq_doc_chunk_position'),
++        ]
++        indexes = [
++            models.Index(fields=['symbol'], name='doc_chunk_symbol_idx'),
++            # Approximate nearest-neighbour index for cosine similarity search
++            HnswIndex(name='doc_chunk_embedding_hnsw', fields=['embedding'],
++                      m=16, ef_construction=64, opclasses=['vector_cosine_ops']),
++        ]
++
++    def __str__(self):
++        return f"{self.document} #{self.chunk_index}"
++
++
++class StrategyMetrics(models.Model):
++    """
++    Audit trail of every strategy evaluation (pivot, prediction, screener, index event).
++    """
++    STRATEGIES = [
++        ('pivot', 'Pivot Point'),
++        ('next_day', 'Next-Day Predictor'),
++        ('screener', 'Stock Screener'),
++        ('index_event', 'Index Rebalancing'),
++    ]
++
++    user = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True,
++                             related_name='strategy_metrics')
++    signal = models.ForeignKey(Signal, on_delete=models.SET_NULL, null=True, blank=True,
++                               related_name='strategy_metrics')
++    symbol = models.CharField(max_length=10)
++    strategy = models.CharField(max_length=20, choices=STRATEGIES)
++    output_signal = models.CharField(max_length=40, blank=True, default='',
++                                     help_text="e.g. BUY, HOLD_BULLISH, UP, STRONG_CANDIDATE")
++    confidence = models.FloatField(null=True, blank=True)
++    target_price = models.DecimalField(max_digits=14, decimal_places=4, null=True, blank=True)
++    risk_rating = models.CharField(max_length=20, blank=True, default='')
++    payload = models.JSONField(default=dict, help_text="Full strategy output")
++    created_at = models.DateTimeField(auto_now_add=True)
++
++    class Meta:
++        db_table = 'strategy_metrics'
++        ordering = ['-created_at']
++        verbose_name_plural = 'Strategy metrics'
++        indexes = [models.Index(fields=['symbol', '-created_at'], name='strat_metrics_symbol_time_idx')]
++
++    def __str__(self):
++        return f"{self.symbol} {self.strategy} {self.output_signal}"
++
++
++class RagQuery(models.Model):
++    """
++    Log of every question asked through the RAG interface.
++    """
++    user = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True,
++                             related_name='rag_queries')
++    signal = models.ForeignKey(Signal, on_delete=models.SET_NULL, null=True, blank=True,
++                               related_name='rag_queries')
++    symbol = models.CharField(max_length=10, blank=True, default='')
++    question = models.TextField()
++    answer = models.TextField(blank=True, default='')
++    chunk_ids = models.JSONField(default=list)
++    model = models.CharField(max_length=60, blank=True, default='')
++    latency_ms = models.PositiveIntegerField(default=0)
++    created_at = models.DateTimeField(auto_now_add=True)
++
++    class Meta:
++        db_table = 'rag_query'
++        ordering = ['-created_at']
++
++    def __str__(self):
++        return f"{self.symbol}: {self.question[:50]}"
+diff --git a/backend_django/trading_back/trading_app/permissions.py b/backend_django/trading_back/trading_app/permissions.py
+new file mode 100644
+index 0000000..55517c7
+--- /dev/null
++++ b/backend_django/trading_back/trading_app/permissions.py
+@@ -0,0 +1,20 @@
++"""Access tiers from the project proposal: Retail Trader, Premium Quant Analyst, System Admin."""
++from rest_framework.permissions import BasePermission
++
++
++class IsPremium(BasePermission):
++    """Premium Quant Analysts and System Admins: ML tools and the RAG interface."""
++    message = 'This feature needs a Premium Quant Analyst account.'
++
++    def has_permission(self, request, view):
++        u = request.user
++        return bool(u and u.is_authenticated and u.is_premium)
++
++
++class IsSystemAdmin(BasePermission):
++    """System Admins: document ingestion, signal loop, role changes."""
++    message = 'Only System Admins can do this.'
++
++    def has_permission(self, request, view):
++        u = request.user
++        return bool(u and u.is_authenticated and u.is_system_admin)
+diff --git a/backend_django/trading_back/trading_app/rag/__init__.py b/backend_django/trading_back/trading_app/rag/__init__.py
+new file mode 100644
+index 0000000..8577bd1
+--- /dev/null
++++ b/backend_django/trading_back/trading_app/rag/__init__.py
+@@ -0,0 +1,6 @@
++"""
++Retrieval-augmented generation for Hermes / QuantLens.
++
++    ingest:   SEC EDGAR / local files -> chunking -> embeddings -> doc_chunk (pgvector)
++    answer:   question -> embedding -> cosine search -> strategy outputs + excerpts -> Ollama
++"""
+diff --git a/backend_django/trading_back/trading_app/rag/chunking.py b/backend_django/trading_back/trading_app/rag/chunking.py
+new file mode 100644
+index 0000000..9d1c3a4
+--- /dev/null
++++ b/backend_django/trading_back/trading_app/rag/chunking.py
+@@ -0,0 +1,146 @@
++"""
++Turn filings (HTML) and other documents (PDF/text) into clean, paragraph-sized chunks.
++
++Each chunk keeps the filing section it came from ("Item 1A. Risk Factors" etc.),
++so answers can say where a clause was found.
++"""
++import re
++from dataclasses import dataclass
++
++from bs4 import BeautifulSoup
++
++# 10-K / 10-Q sections worth embedding by default. Financial statement tables,
++# exhibits and signatures add thousands of low-value chunks.
++DEFAULT_SECTIONS = {
++    '1': 'Item 1. Business',
++    '1A': 'Item 1A. Risk Factors',
++    '2': 'Item 2. Management\'s Discussion and Analysis',  # 10-Q Part I numbering
++    '5': 'Item 5. Market for Common Equity',
++    '7': 'Item 7. Management\'s Discussion and Analysis',
++    '7A': 'Item 7A. Market Risk',
++}
++
++_ITEM_RE = re.compile(r'^\s*item\s+(\d{1,2}[a-c]?)\s*[\.:\-—–]?\s*(.{0,100})$', re.I)
++_BLOCK_TAGS = ['p', 'div', 'li', 'tr', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'br', 'table', 'section']
++_WS = re.compile(r'[ \t ​]+')
++_SENT = re.compile(r'(?<=[.!?])\s+(?=[A-Z(])')
++
++
++@dataclass
++class Chunk:
++    index: int
++    section: str
++    content: str
++
++    @property
++    def word_count(self):
++        return len(self.content.split())
++
++
++def html_to_paragraphs(html):
++    """Filing HTML -> list of paragraph strings (inline XBRL markup removed)."""
++    soup = BeautifulSoup(html, 'html.parser')
++    for tag in soup(['script', 'style', 'head', 'title']):
++        tag.decompose()
++    for tag in soup.find_all(re.compile(r'^ix:header$', re.I)):
++        tag.decompose()
++    for tag in soup.find_all(_BLOCK_TAGS):
++        tag.insert_after('\n\n')
++    text = soup.get_text('')
++    return text_to_paragraphs(text)
++
++
++def text_to_paragraphs(text):
++    paras = []
++    for block in re.split(r'\n\s*\n', text):
++        line = _WS.sub(' ', block.replace('\n', ' ')).strip()
++        if line:
++            paras.append(line)
++    return paras
++
++
++def _is_prose(p):
++    """Drop page numbers, table cells full of numbers and other noise."""
++    words = p.split()
++    if len(words) < 8:
++        return False
++    letters = sum(c.isalpha() for c in p)
++    return letters / max(len(p), 1) > 0.55
++
++
++def _split_long(p, max_words):
++    if len(p.split()) <= max_words:
++        return [p]
++    out, cur = [], []
++    for sent in _SENT.split(p):
++        if cur and len(' '.join(cur + [sent]).split()) > max_words:
++            out.append(' '.join(cur))
++            cur = []
++        cur.append(sent)
++    if cur:
++        out.append(' '.join(cur))
++    return out
++
++
++def chunk_paragraphs(paragraphs, sections=None, target_words=180, max_words=260,
++                     max_chunks=None, default_section=''):
++    """
++    Group paragraphs into ~target_words chunks, never crossing a section heading.
++
++    sections: set of item codes to keep (e.g. {'1A', '7'}); None keeps everything.
++    """
++    chunks, buf = [], []
++    section_code, section_name = None, default_section
++
++    def flush():
++        if buf:
++            chunks.append(Chunk(len(chunks), section_name, ' '.join(buf)))
++            buf.clear()
++
++    for p in paragraphs:
++        m = _ITEM_RE.match(p) if len(p) < 140 else None
++        if m and m.group(2)[:1].islower():
++            m = None  # "Item 7 of this report ..." is a sentence, not a heading
++        if m:
++            flush()
++            section_code = m.group(1).upper()
++            title = m.group(2).strip(' .')
++            section_name = f"Item {section_code}. {title}".strip() if title else \
++                DEFAULT_SECTIONS.get(section_code, f"Item {section_code}")
++            continue
++        if sections is not None and section_code not in sections:
++            continue
++        if not _is_prose(p):
++            continue
++        for piece in _split_long(p, max_words):
++            if buf and len(' '.join(buf + [piece]).split()) > target_words:
++                flush()
++            buf.append(piece)
++        if max_chunks and len(chunks) >= max_chunks:
++            break
++    flush()
++    return chunks[:max_chunks] if max_chunks else chunks
++
++
++def chunk_filing_html(html, sections=None, max_chunks=None):
++    return chunk_paragraphs(html_to_paragraphs(html), sections=sections, max_chunks=max_chunks)
++
++
++def chunk_pdf(path, max_chunks=None):
++    """PDF (e.g. S&P / Nasdaq index methodology) -> chunks; section = page number."""
++    from pypdf import PdfReader
++    reader = PdfReader(str(path))
++    chunks = []
++    for page_no, page in enumerate(reader.pages, start=1):
++        text = page.extract_text() or ''
++        # PDFs break lines inside paragraphs; blank lines are rare, so split on sentence ends + newlines
++        paras = text_to_paragraphs(re.sub(r'(?<![.:;])\n(?!\n)', ' ', text))
++        for c in chunk_paragraphs(paras, default_section=f'Page {page_no}'):
++            chunks.append(Chunk(len(chunks), c.section, c.content))
++        if max_chunks and len(chunks) >= max_chunks:
++            break
++    return chunks[:max_chunks] if max_chunks else chunks
++
++
++def chunk_text(text, max_chunks=None):
++    return chunk_paragraphs(text_to_paragraphs(text), max_chunks=max_chunks)
+diff --git a/backend_django/trading_back/trading_app/rag/config.py b/backend_django/trading_back/trading_app/rag/config.py
+new file mode 100644
+index 0000000..cd21d0b
+--- /dev/null
++++ b/backend_django/trading_back/trading_app/rag/config.py
+@@ -0,0 +1,18 @@
++"""All RAG settings, read from environment variables (or backend .env)."""
++import os
++
++# Embeddings
++EMBEDDING_BACKEND = os.getenv('EMBEDDING_BACKEND', 'sentence-transformers')  # or 'hashing' (tests only)
++EMBEDDING_MODEL = os.getenv('EMBEDDING_MODEL', 'sentence-transformers/all-MiniLM-L6-v2')
++
++# Local LLM through Ollama
++OLLAMA_URL = os.getenv('OLLAMA_URL', 'http://localhost:11434').rstrip('/')
++OLLAMA_MODEL = os.getenv('OLLAMA_MODEL', 'llama3')
++OLLAMA_TIMEOUT = int(os.getenv('OLLAMA_TIMEOUT', '180'))
++
++# SEC EDGAR requires a descriptive User-Agent with a contact email
++SEC_USER_AGENT = os.getenv('SEC_USER_AGENT', '')
++
++# Retrieval
++TOP_K = int(os.getenv('RAG_TOP_K', '6'))
++MAX_DISTANCE = float(os.getenv('RAG_MAX_DISTANCE', '0.85'))  # cosine distance (1 - similarity); drops near-unrelated chunks
+diff --git a/backend_django/trading_back/trading_app/rag/edgar.py b/backend_django/trading_back/trading_app/rag/edgar.py
+new file mode 100644
+index 0000000..6e1b706
+--- /dev/null
++++ b/backend_django/trading_back/trading_app/rag/edgar.py
+@@ -0,0 +1,107 @@
++"""
++Minimal SEC EDGAR client (no API key needed).
++
++SEC asks every client to send a User-Agent naming who you are, e.g.
++    SEC_USER_AGENT="QuantLens student project yourname@school.edu"
++and to stay under 10 requests/second. Downloads are cached in
++trading_app/data/sec_cache/ so re-running ingestion does not hit SEC again.
++"""
++import json
++import time
++from dataclasses import dataclass
++from pathlib import Path
++
++import requests
++
++from . import config
++
++CACHE_DIR = Path(__file__).resolve().parent.parent / 'data' / 'sec_cache'
++TICKERS_URL = 'https://www.sec.gov/files/company_tickers.json'
++SUBMISSIONS_URL = 'https://data.sec.gov/submissions/CIK{cik:010d}.json'
++ARCHIVE_URL = 'https://www.sec.gov/Archives/edgar/data/{cik}/{acc}/{doc}'
++
++_last_request = 0.0
++
++
++class EdgarError(Exception):
++    pass
++
++
++@dataclass
++class Filing:
++    symbol: str
++    company: str
++    cik: int
++    form: str
++    accession: str
++    filed: str        # YYYY-MM-DD
++    report_date: str
++    primary_doc: str
++
++    @property
++    def url(self):
++        return ARCHIVE_URL.format(cik=self.cik, acc=self.accession.replace('-', ''), doc=self.primary_doc)
++
++
++def _get(url, as_json=False):
++    global _last_request
++    if not config.SEC_USER_AGENT:
++        raise EdgarError('Set SEC_USER_AGENT in .env, e.g. SEC_USER_AGENT="QuantLens project you@school.edu"')
++    for attempt in range(4):
++        wait = 0.15 - (time.time() - _last_request)
++        if wait > 0:
++            time.sleep(wait)
++        _last_request = time.time()
++        r = requests.get(url, headers={'User-Agent': config.SEC_USER_AGENT,
++                                       'Accept-Encoding': 'gzip, deflate'}, timeout=60)
++        if r.status_code == 429 or r.status_code >= 500:
++            time.sleep(2 ** attempt)
++            continue
++        if r.status_code != 200:
++            raise EdgarError(f'SEC returned HTTP {r.status_code} for {url}')
++        return r.json() if as_json else r.text
++    raise EdgarError(f'SEC kept rate-limiting {url}; try again in a minute')
++
++
++def _cached(name, url, as_json=False, max_age_days=None):
++    CACHE_DIR.mkdir(parents=True, exist_ok=True)
++    path = CACHE_DIR / name
++    fresh = path.exists() and (max_age_days is None or
++                               time.time() - path.stat().st_mtime < max_age_days * 86400)
++    if fresh:
++        text = path.read_text(encoding='utf-8')
++        return json.loads(text) if as_json else text
++    data = _get(url, as_json=as_json)
++    path.write_text(json.dumps(data) if as_json else data, encoding='utf-8')
++    return data
++
++
++def ticker_to_cik(symbol):
++    data = _cached('company_tickers.json', TICKERS_URL, as_json=True, max_age_days=30)
++    for row in data.values():
++        if row['ticker'].upper() == symbol.upper():
++            return int(row['cik_str']), row['title']
++    return None, None
++
++
++def list_filings(symbol, forms=('10-K', '10-Q'), per_form=1):
++    """Most recent filings of each form for a ticker. ETFs have none and return []."""
++    cik, company = ticker_to_cik(symbol)
++    if cik is None:
++        return []
++    sub = _cached(f'submissions_{cik}.json', SUBMISSIONS_URL.format(cik=cik), as_json=True, max_age_days=1)
++    recent = sub.get('filings', {}).get('recent', {})
++    out, counts = [], {f: 0 for f in forms}
++    for i, form in enumerate(recent.get('form', [])):
++        if form in counts and counts[form] < per_form:
++            counts[form] += 1
++            out.append(Filing(symbol.upper(), company, cik, form, recent['accessionNumber'][i],
++                              recent['filingDate'][i], recent.get('reportDate', [''])[i] or '',
++                              recent['primaryDocument'][i]))
++        if all(c >= per_form for c in counts.values()):
++            break
++    return out
++
++
++def fetch_filing_html(filing):
++    return _cached(f'{filing.accession}.html', filing.url)
+diff --git a/backend_django/trading_back/trading_app/rag/embeddings.py b/backend_django/trading_back/trading_app/rag/embeddings.py
+new file mode 100644
+index 0000000..ec3b3aa
+--- /dev/null
++++ b/backend_django/trading_back/trading_app/rag/embeddings.py
+@@ -0,0 +1,60 @@
++"""
++Text -> 384-dim vectors.
++
++Default: sentence-transformers all-MiniLM-L6-v2, run locally on CPU. The model
++(~90 MB) downloads once from Hugging Face on first use and is cached.
++
++EMBEDDING_BACKEND=hashing gives a dependency-free bag-of-words embedding. It is
++only for tests or machines that cannot install torch; retrieval quality is lower.
++"""
++import hashlib
++import math
++import re
++import threading
++
++from ..models import EMBEDDING_DIM
++from . import config
++
++_model = None
++_lock = threading.Lock()
++
++
++def _st_model():
++    global _model
++    with _lock:
++        if _model is None:
++            from sentence_transformers import SentenceTransformer
++            _model = SentenceTransformer(config.EMBEDDING_MODEL, device='cpu')
++    return _model
++
++
++_WORD = re.compile(r"[a-z0-9]+")
++
++
++def _hash_embed(text):
++    vec = [0.0] * EMBEDDING_DIM
++    words = _WORD.findall(text.lower())
++    for w in words + [a + '_' + b for a, b in zip(words, words[1:])]:
++        h = int(hashlib.md5(w.encode()).hexdigest(), 16)
++        vec[h % EMBEDDING_DIM] += 1.0 if (h >> 9) & 1 else -1.0
++    norm = math.sqrt(sum(v * v for v in vec)) or 1.0
++    return [v / norm for v in vec]
++
++
++def embed_texts(texts, batch_size=32):
++    """Embed a list of strings; returns a list of float lists (unit length)."""
++    if not texts:
++        return []
++    if config.EMBEDDING_BACKEND == 'hashing':
++        return [_hash_embed(t) for t in texts]
++    vectors = _st_model().encode(list(texts), batch_size=batch_size,
++                                 normalize_embeddings=True, show_progress_bar=len(texts) > 64)
++    return [v.tolist() for v in vectors]
++
++
++def embed_query(text):
++    return embed_texts([text])[0]
++
++
++def backend_name():
++    return 'hashing (test only)' if config.EMBEDDING_BACKEND == 'hashing' else config.EMBEDDING_MODEL
+diff --git a/backend_django/trading_back/trading_app/rag/ingest.py b/backend_django/trading_back/trading_app/rag/ingest.py
+new file mode 100644
+index 0000000..6d38a44
+--- /dev/null
++++ b/backend_django/trading_back/trading_app/rag/ingest.py
+@@ -0,0 +1,102 @@
++"""Store documents and their embedded chunks in Postgres."""
++import hashlib
++from datetime import date
++from pathlib import Path
++
++from django.db import connection, transaction
++
++from ..models import DocChunk, Document
++from . import chunking, edgar
++from .embeddings import embed_texts
++
++
++def _embedding_text(doc, chunk):
++    # Prefixing ticker/form/section helps the embedding place the chunk correctly
++    head = ' '.join(x for x in [doc.symbol, doc.doc_type, chunk.section] if x)
++    return f'{head}: {chunk.content}' if head else chunk.content
++
++
++@transaction.atomic
++def store_document(*, symbol, doc_type, title, source_id, chunks, source_url='', filed_date=None,
++                   replace=False):
++    """Create a Document and its DocChunks. Returns (document, created_bool)."""
++    existing = Document.objects.filter(source_id=source_id).first()
++    if existing and not replace:
++        return existing, False
++    if existing:
++        existing.delete()
++    if not chunks:
++        raise ValueError(f'No text chunks extracted from {title}')
++    doc = Document.objects.create(symbol=(symbol or '').upper(), doc_type=doc_type, title=title[:300],
++                                  source_id=source_id, source_url=source_url, filed_date=filed_date)
++    vectors = embed_texts([_embedding_text(doc, c) for c in chunks])
++    DocChunk.objects.bulk_create([
++        DocChunk(document=doc, symbol=doc.symbol, chunk_index=c.index, section=c.section[:120],
++                 content=c.content, token_count=c.word_count, embedding=v)
++        for c, v in zip(chunks, vectors)
++    ], batch_size=500)
++    return doc, True
++
++
++def ingest_edgar(symbols, forms=('10-K', '10-Q'), per_form=1, sections='default', max_chunks=150,
++                 replace=False, log=print):
++    """Download recent filings from SEC EDGAR and store them. Returns a summary dict."""
++    keep = set(chunking.DEFAULT_SECTIONS) if sections == 'default' else None
++    summary = {'documents': 0, 'chunks': 0, 'skipped': [], 'errors': []}
++    for symbol in symbols:
++        symbol = symbol.upper()
++        try:
++            filings = edgar.list_filings(symbol, forms=forms, per_form=per_form)
++        except edgar.EdgarError as e:
++            summary['errors'].append(f'{symbol}: {e}')
++            log(f'  {symbol}: {e}')
++            continue
++        if not filings:
++            summary['skipped'].append(symbol)
++            log(f'  {symbol}: no {"/".join(forms)} filings on EDGAR (ETFs file none), skipped')
++            continue
++        for f in filings:
++            if Document.objects.filter(source_id=f.accession).exists() and not replace:
++                log(f'  {symbol} {f.form} {f.filed}: already stored')
++                continue
++            try:
++                html = edgar.fetch_filing_html(f)
++                chunks = chunking.chunk_filing_html(html, sections=keep, max_chunks=max_chunks)
++                if not chunks and keep is not None:  # unusual layout: fall back to the whole filing
++                    chunks = chunking.chunk_filing_html(html, sections=None, max_chunks=max_chunks)
++                doc, _ = store_document(
++                    symbol=symbol, doc_type=f.form, source_id=f.accession, source_url=f.url,
++                    title=f'{f.company} {f.form} filed {f.filed}', chunks=chunks,
++                    filed_date=date.fromisoformat(f.filed), replace=replace)
++                summary['documents'] += 1
++                summary['chunks'] += len(chunks)
++                log(f'  {symbol} {f.form} {f.filed}: {len(chunks)} chunks')
++            except Exception as e:  # keep going with the other filings
++                summary['errors'].append(f'{symbol} {f.form}: {e}')
++                log(f'  {symbol} {f.form}: FAILED - {e}')
++    _analyze()
++    return summary
++
++
++def ingest_file(path, *, symbol='', doc_type='other', title=None, max_chunks=None, replace=False):
++    """Local PDF / HTML / TXT / MD file (index methodology, announcements, Kaggle text)."""
++    path = Path(path)
++    raw = path.read_bytes()
++    source_id = 'sha256:' + hashlib.sha256(raw).hexdigest()
++    suffix = path.suffix.lower()
++    if suffix == '.pdf':
++        chunks = chunking.chunk_pdf(path, max_chunks=max_chunks)
++    elif suffix in ('.htm', '.html'):
++        chunks = chunking.chunk_filing_html(raw.decode('utf-8', 'ignore'), max_chunks=max_chunks)
++    else:
++        chunks = chunking.chunk_text(raw.decode('utf-8', 'ignore'), max_chunks=max_chunks)
++    doc, created = store_document(symbol=symbol, doc_type=doc_type, title=title or path.stem,
++                                  source_id=source_id, chunks=chunks, replace=replace)
++    _analyze()
++    return doc, created, len(chunks)
++
++
++def _analyze():
++    if connection.vendor == 'postgresql':
++        with connection.cursor() as cur:
++            cur.execute('ANALYZE doc_chunk; ANALYZE rag_document;')
+diff --git a/backend_django/trading_back/trading_app/rag/llm.py b/backend_django/trading_back/trading_app/rag/llm.py
+new file mode 100644
+index 0000000..d20a836
+--- /dev/null
++++ b/backend_django/trading_back/trading_app/rag/llm.py
+@@ -0,0 +1,37 @@
++"""Talk to a local Ollama server (https://ollama.com). Nothing leaves the machine."""
++import requests
++
++from . import config
++
++
++class LLMUnavailable(Exception):
++    pass
++
++
++def chat(system, user, model=None, temperature=0.2):
++    model = model or config.OLLAMA_MODEL
++    try:
++        r = requests.post(f'{config.OLLAMA_URL}/api/chat', timeout=config.OLLAMA_TIMEOUT, json={
++            'model': model,
++            'stream': False,
++            'messages': [{'role': 'system', 'content': system}, {'role': 'user', 'content': user}],
++            'options': {'temperature': temperature, 'num_ctx': 8192},
++        })
++    except requests.RequestException as e:
++        raise LLMUnavailable(f'Ollama is not reachable at {config.OLLAMA_URL} ({e.__class__.__name__}). '
++                             f'Start it with "ollama serve".') from e
++    if r.status_code == 404:
++        raise LLMUnavailable(f'Ollama has no model "{model}". Run: ollama pull {model}')
++    if r.status_code != 200:
++        raise LLMUnavailable(f'Ollama returned HTTP {r.status_code}: {r.text[:200]}')
++    return r.json()['message']['content'].strip()
++
++
++def status():
++    try:
++        r = requests.get(f'{config.OLLAMA_URL}/api/tags', timeout=3)
++        models = [m['name'] for m in r.json().get('models', [])]
++        has = any(m.split(':')[0] == config.OLLAMA_MODEL.split(':')[0] for m in models)
++        return {'reachable': True, 'model': config.OLLAMA_MODEL, 'model_pulled': has, 'models': models}
++    except Exception:
++        return {'reachable': False, 'model': config.OLLAMA_MODEL, 'model_pulled': False, 'models': []}
+diff --git a/backend_django/trading_back/trading_app/rag/retrieval.py b/backend_django/trading_back/trading_app/rag/retrieval.py
+new file mode 100644
+index 0000000..5f3733b
+--- /dev/null
++++ b/backend_django/trading_back/trading_app/rag/retrieval.py
+@@ -0,0 +1,56 @@
++"""Vector search over doc_chunk with pgvector cosine distance."""
++from django.db.models import Q
++from pgvector.django import CosineDistance
++
++from ..models import DocChunk
++from . import config
++from .embeddings import embed_query
++
++
++def search(query, symbol=None, k=None, doc_types=None, include_index_docs=True, max_distance=None):
++    """
++    Return the k most similar chunks as dicts, best first.
++
++    symbol: limit to one ticker's filings (plus index-wide docs such as methodology
++    PDFs when include_index_docs is True).
++    """
++    k = k or config.TOP_K
++    if max_distance is None:
++        # The hashing test embedder scores everything low, so only cut off real-model results
++        max_distance = 2.0 if config.EMBEDDING_BACKEND == 'hashing' else config.MAX_DISTANCE
++    qs = DocChunk.objects.select_related('document')
++    if symbol:
++        cond = Q(symbol=symbol.upper())
++        if include_index_docs:
++            cond |= Q(symbol='')
++        qs = qs.filter(cond)
++    if doc_types:
++        qs = qs.filter(document__doc_type__in=doc_types)
++    qvec = embed_query(query)
++    rows = qs.annotate(distance=CosineDistance('embedding', qvec)).order_by('distance')[:k]
++    return [_as_dict(c) for c in rows if c.distance <= max_distance]
++
++
++def _as_dict(c):
++    d = c.document
++    return {
++        'chunk_id': c.id,
++        'symbol': c.symbol or 'INDEX',
++        'doc_type': d.doc_type,
++        'title': d.title,
++        'filed_date': d.filed_date.isoformat() if d.filed_date else None,
++        'section': c.section,
++        'url': d.source_url,
++        'similarity': round(1 - float(c.distance), 3),
++        'content': c.content,
++    }
++
++
++def merge(*result_lists, limit=8):
++    """Combine several searches, dropping duplicates, keeping the best similarity first."""
++    seen, out = set(), []
++    for r in sorted((x for lst in result_lists for x in lst), key=lambda x: -x['similarity']):
++        if r['chunk_id'] not in seen:
++            seen.add(r['chunk_id'])
++            out.append(r)
++    return out[:limit]
+diff --git a/backend_django/trading_back/trading_app/rag/service.py b/backend_django/trading_back/trading_app/rag/service.py
+new file mode 100644
+index 0000000..24b7104
+--- /dev/null
++++ b/backend_django/trading_back/trading_app/rag/service.py
+@@ -0,0 +1,92 @@
++"""
++The two things the app asks the RAG layer for:
++
++  ask()           free-form question, optionally about one ticker
++  signal_brief()  the core project question for a Signal card: how do pivot levels,
++                  the next-day prediction and filing risk clauses line up?
++"""
++import json
++import time
++
++from ..models import RagQuery
++from . import config, llm, retrieval, strategies
++
++SYSTEM_PROMPT = """You are Hermes, a research assistant inside a trading simulator.
++Rules:
++- Use ONLY the numbered filing excerpts and the strategy outputs you are given.
++- Cite excerpts inline as [1], [2] right after the claim they support.
++- If the excerpts do not answer the question, say so plainly instead of guessing.
++- Strategy outputs are simple rule-based models; describe them as signals, not certainties.
++- Be concise: short paragraphs or bullets, under 250 words.
++- End with one line: "Educational simulation, not financial advice."
++"""
++
++
++def _format_excerpts(chunks):
++    lines = []
++    for i, c in enumerate(chunks, start=1):
++        where = ', '.join(x for x in [c['symbol'], c['doc_type'], c['filed_date'], c['section']] if x)
++        lines.append(f'[{i}] ({where})\n{c["content"]}')
++    return '\n\n'.join(lines) or '(no excerpts found)'
++
++
++def _compact_strategies(s):
++    if not s:
++        return '(none)'
++    keep = {k: s[k] for k in ('as_of', 'pivot', 'next_day', 'volume', 'screener', 'index_event', 'notes') if k in s}
++    return json.dumps(keep, default=str, indent=1)
++
++
++def _fallback_answer(chunks, reason):
++    if not chunks:
++        return (f'{reason}\n\nNo matching filing text was found either. Ingest filings for this '
++                f'ticker (python manage.py ingest_filings --symbols TICKER).')
++    bullets = '\n'.join(f'- [{i}] {c["section"] or c["doc_type"]}: {c["content"][:280]}…'
++                        for i, c in enumerate(chunks[:4], start=1))
++    return f'{reason}\n\nMost relevant filing passages:\n{bullets}'
++
++
++def _answer(question, chunks, strat, user, symbol, signal):
++    prompt = (f'Question: {question}\n\nTicker: {symbol or "any"}\n\n'
++              f'Strategy outputs (JSON):\n{_compact_strategies(strat)}\n\n'
++              f'Filing excerpts:\n{_format_excerpts(chunks)}')
++    t0 = time.time()
++    try:
++        text, used = llm.chat(SYSTEM_PROMPT, prompt), True
++    except llm.LLMUnavailable as e:
++        text, used = _fallback_answer(chunks, str(e)), False
++    latency = int((time.time() - t0) * 1000)
++    q = RagQuery.objects.create(user=user, signal=signal, symbol=symbol or '', question=question,
++                                answer=text, chunk_ids=[c['chunk_id'] for c in chunks],
++                                model=config.OLLAMA_MODEL if used else '', latency_ms=latency)
++    for i, c in enumerate(chunks, start=1):
++        c['ref'] = i
++        c['excerpt'] = c.pop('content')
++    return {'id': q.id, 'question': question, 'answer': text, 'llm_used': used,
++            'model': config.OLLAMA_MODEL if used else None, 'latency_ms': latency,
++            'sources': chunks, 'strategies': strat}
++
++
++def ask(question, symbol=None, user=None, signal=None, k=None, with_strategies=True):
++    symbol = (symbol or (signal.stock if signal else '') or '').upper() or None
++    chunks = retrieval.search(question, symbol=symbol, k=k)
++    strat = strategies.run_all(symbol, signal=signal, user=user) if (symbol and with_strategies) else None
++    return _answer(question, chunks, strat, user, symbol, signal)
++
++
++def signal_brief(signal, user=None, question=None, effective_date=None):
++    symbol = signal.stock.upper()
++    question = question or (
++        f'{signal.title}. Given this {signal.get_signal_type_display().lower()} signal, how do the pivot '
++        f'levels, the next-day prediction and the risk clauses in {symbol}\'s filings line up for its '
++        f'near-term move, and does the company look like it meets index size and liquidity rules?')
++    # Three targeted searches cover the parts of the core question
++    risks = retrieval.search(f'{symbol} risk factors that could hurt the share price, liquidity or demand',
++                             symbol=symbol, k=4, include_index_docs=False)
++    liquidity = retrieval.search(f'{symbol} market capitalization public float shares outstanding trading '
++                                 f'volume profitability net income', symbol=symbol, k=3, include_index_docs=False)
++    rules = retrieval.search('index eligibility criteria market capitalization liquidity float '
++                             'profitability addition deletion', symbol=symbol, k=2, doc_types=['methodology'])
++    chunks = retrieval.merge(risks, liquidity, rules, limit=8)
++    strat = strategies.run_all(symbol, signal=signal, user=user, effective_date=effective_date)
++    return _answer(question, chunks, strat, user, symbol, signal)
+diff --git a/backend_django/trading_back/trading_app/rag/strategies.py b/backend_django/trading_back/trading_app/rag/strategies.py
+new file mode 100644
+index 0000000..6abe330
+--- /dev/null
++++ b/backend_django/trading_back/trading_app/rag/strategies.py
+@@ -0,0 +1,123 @@
++"""
++Run the four existing strategy classes on stored price data and log the results
++to strategy_metrics. Used by the signal brief, the RAG answers and the market loop.
++"""
++from datetime import timedelta
++from decimal import Decimal
++
++import numpy as np
++
++from ..ml_models.index_rebalancing import IndexRebalancingStrategy
++from ..ml_models.nextday_prediction import NextDayPredictor
++from ..ml_models.pivot import PivotStrategy
++from ..ml_models.stock_screener import StockScreener
++from ..models import PriceBar, StrategyMetrics
++
++_pivot, _predictor, _screener, _index = PivotStrategy(), NextDayPredictor(), StockScreener(), IndexRebalancingStrategy()
++
++
++def _bars(symbol, n=30, allow_fetch=True):
++    """Latest n daily bars, oldest first, as floats. Falls back to yfinance if price_bar is empty."""
++    rows = list(PriceBar.objects.filter(symbol=symbol).order_by('-date')[:n])
++    if rows or not allow_fetch:
++        return [dict(date=r.date, open=float(r.open), high=float(r.high), low=float(r.low),
++                     close=float(r.close), volume=int(r.volume)) for r in reversed(rows)]
++    try:
++        import yfinance as yf
++        hist = yf.Ticker(symbol).history(period='3mo', auto_adjust=False).tail(n)
++        return [dict(date=idx.date(), open=float(r.Open), high=float(r.High), low=float(r.Low),
++                     close=float(r.Close), volume=int(r.Volume)) for idx, r in hist.iterrows()]
++    except Exception:
++        return []
++
++
++def _market_cap(symbol):
++    try:
++        import yfinance as yf
++        return float(yf.Ticker(symbol).fast_info['marketCap'])
++    except Exception:
++        return None
++
++
++def _add_business_days(d, n):
++    while n > 0:
++        d += timedelta(days=1)
++        if d.weekday() < 5:
++            n -= 1
++    return d
++
++
++def run_all(symbol, signal=None, user=None, effective_date=None, log=True, fetch_market_cap=True,
++            allow_fetch=True):
++    """
++    Evaluate every strategy that has the data it needs. Returns a dict keyed by strategy.
++    """
++    symbol = symbol.upper()
++    bars = _bars(symbol, allow_fetch=allow_fetch)
++    out = {'symbol': symbol, 'as_of': bars[-1]['date'].isoformat() if bars else None, 'notes': []}
++    if len(bars) < 2:
++        out['notes'].append('No price history for this symbol; run load_prices first.')
++        return out
++
++    prev, last = bars[-2], bars[-1]
++    price = last['close']
++
++    # Pivot levels from the previous session, judged against the latest close
++    levels = _pivot.calculate_pivot_points(prev['high'], prev['low'], prev['close'])
++    sig, desc = _pivot.generate_signal(levels, price)
++    out['pivot'] = {'signal': sig, 'description': desc, 'current_price': round(price, 2),
++                    'pivot_points': levels, 'based_on': prev['date'].isoformat()}
++
++    out['next_day'] = _predictor.predict(symbol, last['open'], last['high'], last['low'],
++                                         last['close'], last['volume'])
++
++    vols = [b['volume'] for b in bars]
++    avg_vol = float(np.mean(vols[-20:]))
++    out['volume'] = {'latest': last['volume'], 'avg_20d': int(avg_vol),
++                     'ratio': round(last['volume'] / avg_vol, 2) if avg_vol else None}
++
++    mcap = _market_cap(symbol) if fetch_market_cap else None
++    if mcap:
++        out['screener'] = _screener.screen_for_index_addition(mcap, int(avg_vol), 'Unknown')
++    else:
++        out['notes'].append('Market cap unavailable, screener skipped.')
++
++    if signal is not None and signal.signal_type in ('index_addition', 'index_removal'):
++        announced = signal.created_at.date()
++        effective = effective_date or _add_business_days(announced, 5)
++        out['index_event'] = _index.analyze_event(
++            symbol, 'ADD' if signal.signal_type == 'index_addition' else 'DELETE',
++            announced.isoformat(), effective.isoformat(),
++            float(signal.current_price or price), signal.index_name or 'SP500')
++        if effective_date is None:
++            out['notes'].append('Effective date assumed 5 business days after the announcement.')
++
++    if log:
++        _log(out, signal, user)
++    return out
++
++
++def _log(out, signal, user):
++    rows = []
++    sym = out['symbol']
++    if 'pivot' in out:
++        p = out['pivot']
++        rows.append(StrategyMetrics(symbol=sym, strategy='pivot', output_signal=p['signal'],
++                                    target_price=Decimal(str(p['pivot_points']['resistance_1'])),
++                                    payload=p))
++    if 'next_day' in out:
++        n = out['next_day']
++        rows.append(StrategyMetrics(symbol=sym, strategy='next_day', output_signal=n['prediction'],
++                                    confidence=n['confidence'], payload=n))
++    if 'screener' in out:
++        s = out['screener']
++        rows.append(StrategyMetrics(symbol=sym, strategy='screener', output_signal=s['recommendation'],
++                                    confidence=s['score'], payload=s))
++    if 'index_event' in out and 'error' not in out['index_event']:
++        e = out['index_event']
++        rows.append(StrategyMetrics(symbol=sym, strategy='index_event', output_signal=e['action'],
++                                    target_price=Decimal(str(e['target_price'])) if e['target_price'] else None,
++                                    risk_rating=e.get('risk_rating', ''), payload=e))
++    for r in rows:
++        r.signal, r.user = signal, user
++    StrategyMetrics.objects.bulk_create(rows)
+diff --git a/backend_django/trading_back/trading_app/rag_urls.py b/backend_django/trading_back/trading_app/rag_urls.py
+new file mode 100644
+index 0000000..c66d3e0
+--- /dev/null
++++ b/backend_django/trading_back/trading_app/rag_urls.py
+@@ -0,0 +1,12 @@
++from django.urls import path
++
++from . import rag_views
++
++urlpatterns = [
++    path('ask/', rag_views.ask, name='rag-ask'),
++    path('signal-brief/<int:signal_id>/', rag_views.signal_brief, name='rag-signal-brief'),
++    path('documents/', rag_views.documents, name='rag-documents'),
++    path('status/', rag_views.rag_status, name='rag-status'),
++    path('history/', rag_views.history, name='rag-history'),
++    path('ingest/', rag_views.start_ingest, name='rag-ingest'),
++]
+diff --git a/backend_django/trading_back/trading_app/rag_views.py b/backend_django/trading_back/trading_app/rag_views.py
+new file mode 100644
+index 0000000..18427a3
+--- /dev/null
++++ b/backend_django/trading_back/trading_app/rag_views.py
+@@ -0,0 +1,133 @@
++"""
++RAG API
++    POST /api/rag/ask/                      {question, symbol?, signal_id?, k?}      Premium
++    POST /api/rag/signal-brief/<signal_id>/ {question?, effective_date?}             Premium
++    GET  /api/rag/documents/?symbol=AAPL                                             Premium
++    GET  /api/rag/status/                                                            any user
++    GET  /api/rag/history/                                                           Premium
++    POST /api/rag/ingest/                   {symbols:[..], forms?:[..], per_form?}   Admin
++    GET  /api/strategy-metrics/?symbol=AAPL                                          Premium
++"""
++import threading
++from datetime import date
++
++from django.db import close_old_connections
++from django.db.models import Count, Max
++from rest_framework import status
++from rest_framework.decorators import api_view, permission_classes
++from rest_framework.permissions import IsAuthenticated
++from rest_framework.response import Response
++
++from .models import DocChunk, Document, RagQuery, Signal, StrategyMetrics
++from .permissions import IsPremium, IsSystemAdmin
++from .rag import embeddings, ingest, llm, service
++
++_ingest_job = {'running': False, 'last': None}
++
++
++@api_view(['POST'])
++@permission_classes([IsPremium])
++def ask(request):
++    question = (request.data.get('question') or '').strip()
++    if not question:
++        return Response({'error': 'question is required'}, status=status.HTTP_400_BAD_REQUEST)
++    signal = None
++    if request.data.get('signal_id'):
++        signal = Signal.objects.filter(id=request.data['signal_id'], user=request.user).first()
++    k = min(int(request.data.get('k') or 6), 12)
++    result = service.ask(question, symbol=request.data.get('symbol'), user=request.user, signal=signal, k=k)
++    return Response(result)
++
++
++@api_view(['POST'])
++@permission_classes([IsPremium])
++def signal_brief(request, signal_id):
++    signal = Signal.objects.filter(id=signal_id, user=request.user).first()
++    if signal is None:
++        return Response({'error': 'Signal not found'}, status=status.HTTP_404_NOT_FOUND)
++    eff = request.data.get('effective_date')
++    try:
++        eff = date.fromisoformat(eff) if eff else None
++    except ValueError:
++        return Response({'error': 'effective_date must be YYYY-MM-DD'}, status=status.HTTP_400_BAD_REQUEST)
++    return Response(service.signal_brief(signal, user=request.user,
++                                         question=request.data.get('question'), effective_date=eff))
++
++
++@api_view(['GET'])
++@permission_classes([IsPremium])
++def documents(request):
++    qs = Document.objects.annotate(chunks_count=Count('chunks'))
++    if request.query_params.get('symbol'):
++        qs = qs.filter(symbol=request.query_params['symbol'].upper())
++    return Response([{
++        'id': d.id, 'symbol': d.symbol or 'INDEX', 'doc_type': d.doc_type, 'title': d.title,
++        'filed_date': d.filed_date, 'url': d.source_url, 'chunks': d.chunks_count,
++    } for d in qs[:300]])
++
++
++@api_view(['GET'])
++@permission_classes([IsAuthenticated])
++def rag_status(request):
++    by_symbol = (DocChunk.objects.values('symbol').annotate(chunks=Count('id'))
++                 .order_by('symbol'))
++    return Response({
++        'documents': Document.objects.count(),
++        'chunks': DocChunk.objects.count(),
++        'symbols': [{'symbol': r['symbol'] or 'INDEX', 'chunks': r['chunks']} for r in by_symbol],
++        'embedding_model': embeddings.backend_name(),
++        'ollama': llm.status(),
++        'ingest_job': _ingest_job,
++        'role': request.user.role,
++        'can_use_rag': request.user.is_premium,
++        'can_ingest': request.user.is_system_admin,
++    })
++
++
++@api_view(['GET'])
++@permission_classes([IsPremium])
++def history(request):
++    qs = RagQuery.objects.filter(user=request.user)[:30]
++    return Response([{'id': q.id, 'symbol': q.symbol, 'question': q.question, 'answer': q.answer,
++                      'model': q.model, 'created_at': q.created_at} for q in qs])
++
++
++@api_view(['POST'])
++@permission_classes([IsSystemAdmin])
++def start_ingest(request):
++    symbols = [s.strip().upper() for s in request.data.get('symbols', []) if s.strip()]
++    if not symbols:
++        return Response({'error': 'symbols is required'}, status=status.HTTP_400_BAD_REQUEST)
++    if _ingest_job['running']:
++        return Response({'error': 'An ingestion job is already running'}, status=status.HTTP_409_CONFLICT)
++    forms = tuple(request.data.get('forms') or ('10-K', '10-Q'))
++    per_form = int(request.data.get('per_form') or 1)
++
++    def work():
++        close_old_connections()
++        _ingest_job.update(running=True, last={'symbols': symbols, 'log': []})
++        try:
++            summary = ingest.ingest_edgar(symbols, forms=forms, per_form=per_form,
++                                          log=_ingest_job['last']['log'].append)
++            _ingest_job['last'].update(summary)
++        except Exception as e:
++            _ingest_job['last']['errors'] = [str(e)]
++        finally:
++            _ingest_job['running'] = False
++            close_old_connections()
++
++    threading.Thread(target=work, daemon=True).start()
++    return Response({'started': True, 'symbols': symbols}, status=status.HTTP_202_ACCEPTED)
++
++
++@api_view(['GET'])
++@permission_classes([IsPremium])
++def strategy_metrics(request):
++    qs = StrategyMetrics.objects.all()
++    if request.query_params.get('symbol'):
++        qs = qs.filter(symbol=request.query_params['symbol'].upper())
++    return Response([{
++        'id': m.id, 'symbol': m.symbol, 'strategy': m.strategy, 'output_signal': m.output_signal,
++        'confidence': m.confidence, 'target_price': m.target_price, 'risk_rating': m.risk_rating,
++        'signal_id': m.signal_id, 'created_at': m.created_at,
++    } for m in qs[:100]])
+diff --git a/backend_django/trading_back/trading_app/serializers.py b/backend_django/trading_back/trading_app/serializers.py
+index cb79e4c..c4b9e33 100644
+--- a/backend_django/trading_back/trading_app/serializers.py
++++ b/backend_django/trading_back/trading_app/serializers.py
+@@ -12,11 +12,13 @@ class UserSerializer(serializers.ModelSerializer):
+     
+     class Meta:
+         model = User
+-        fields = ['id', 'email', 'username', 'name', 'userid', 'balance', 'is_active', 'date_joined', 'last_login', 'password', 'password_confirm']
+-        read_only_fields = ['id', 'date_joined', 'last_login']
++        fields = ['id', 'email', 'username', 'name', 'userid', 'balance', 'role', 'is_active', 'date_joined', 'last_login', 'password', 'password_confirm']
++        read_only_fields = ['id', 'role', 'date_joined', 'last_login']  # role is changed only by admins (set_role)
+     
+     def validate(self, attrs):
+-        if attrs['password'] != attrs['password_confirm']:
++        # Profile updates send no password; only compare when one is being set
++        if ('password' in attrs or 'password_confirm' in attrs) and \
++                attrs.get('password') != attrs.get('password_confirm'):
+             raise serializers.ValidationError("Passwords don't match")
+         return attrs
+     
+diff --git a/backend_django/trading_back/trading_app/urls.py b/backend_django/trading_back/trading_app/urls.py
+index b9a7b17..d92f579 100644
+--- a/backend_django/trading_back/trading_app/urls.py
++++ b/backend_django/trading_back/trading_app/urls.py
+@@ -31,3 +31,10 @@ urlpatterns += [
+     path('herm/<int:bot_id>/status/', herm_trades.get_herm_bot_status, name='herm_bot_status'),
+     path('herm/list/', herm_trades.list_herm_bots, name='list_herm_bots'),
+ ]
++
++# RAG (filings + local LLM) and strategy audit trail
++from . import rag_views
++urlpatterns += [
++    path('rag/', url_include('trading_app.rag_urls')),
++    path('strategy-metrics/', rag_views.strategy_metrics, name='strategy-metrics'),
++]
+diff --git a/frontend_react/src/App.jsx b/frontend_react/src/App.jsx
+index 519d0cd..216dea0 100644
+--- a/frontend_react/src/App.jsx
++++ b/frontend_react/src/App.jsx
+@@ -17,6 +17,7 @@ import Performance from './pages/Performance'
+ import Signals from './pages/Signals'
+ import HermesAgent from './pages/HermesAgent'
+ import Profile from './pages/Profile'
++import Research from './pages/Research'
+ 
+ function PrivateRoute({ children }) {
+   const { isAuthenticated, loading } = useAuth()
+@@ -147,6 +148,16 @@ function AppRoutes() {
+           </PrivateRoute>
+         }
+       />
++      <Route
++        path="/research"
++        element={
++          <PrivateRoute>
++            <Layout>
++              <Research />
++            </Layout>
++          </PrivateRoute>
++        }
++      />
+       <Route
+         path="/profile"
+         element={
+diff --git a/frontend_react/src/components/AskHermesDrawer.jsx b/frontend_react/src/components/AskHermesDrawer.jsx
+new file mode 100644
+index 0000000..01a1c1c
+--- /dev/null
++++ b/frontend_react/src/components/AskHermesDrawer.jsx
+@@ -0,0 +1,114 @@
++import React, { useEffect, useRef, useState } from 'react'
++import {
++  Drawer,
++  Box,
++  Typography,
++  IconButton,
++  TextField,
++  Button,
++  CircularProgress,
++  Divider,
++  Chip,
++  Alert,
++} from '@mui/material'
++import { Close, Send, AutoAwesome } from '@mui/icons-material'
++import { ragAPI } from '../services/api'
++import RagAnswer, { StrategySummary } from './RagAnswer'
++
++// Side panel opened from a Signal card: runs the signal brief, then takes follow-up questions
++export default function AskHermesDrawer({ signal, open, onClose }) {
++  const [turns, setTurns] = useState([]) // [{question, result, error}]
++  const [loading, setLoading] = useState(false)
++  const [question, setQuestion] = useState('')
++  const bottomRef = useRef(null)
++
++  useEffect(() => {
++    if (!open || !signal) return
++    setTurns([])
++    setQuestion('')
++    run(() => ragAPI.signalBrief(signal.id), 'Signal brief')
++    // eslint-disable-next-line react-hooks/exhaustive-deps
++  }, [open, signal?.id])
++
++  useEffect(() => {
++    bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
++  }, [turns, loading])
++
++  const run = async (call, label) => {
++    setLoading(true)
++    try {
++      const res = await call()
++      setTurns((t) => [...t, { question: label, result: res.data }])
++    } catch (err) {
++      const msg = err.response?.data?.detail || err.response?.data?.error || err.message
++      setTurns((t) => [...t, { question: label, error: msg }])
++    } finally {
++      setLoading(false)
++    }
++  }
++
++  const askFollowUp = (e) => {
++    e.preventDefault()
++    const q = question.trim()
++    if (!q || loading) return
++    setQuestion('')
++    run(() => ragAPI.ask({ question: q, symbol: signal.stock, signal_id: signal.id }), q)
++  }
++
++  return (
++    <Drawer anchor="right" open={open} onClose={onClose} PaperProps={{ sx: { width: { xs: '100%', sm: 560 } } }}>
++      <Box display="flex" flexDirection="column" height="100%">
++        <Box p={2} display="flex" alignItems="flex-start" gap={1}>
++          <AutoAwesome color="primary" sx={{ mt: 0.5 }} />
++          <Box flex={1}>
++            <Typography variant="h6">Ask Hermes · {signal?.stock}</Typography>
++            <Typography variant="body2" color="text.secondary">{signal?.title}</Typography>
++            {signal?.index_name && <Chip size="small" label={signal.index_name} variant="outlined" sx={{ mt: 1 }} />}
++          </Box>
++          <IconButton onClick={onClose}><Close /></IconButton>
++        </Box>
++        <Divider />
++
++        <Box flex={1} overflow="auto" p={2}>
++          {turns.map((t, i) => (
++            <Box key={i} mb={3}>
++              <Typography variant="overline" color="primary">{t.question}</Typography>
++              {t.error ? (
++                <Alert severity="error">{t.error}</Alert>
++              ) : (
++                <>
++                  <StrategySummary strategies={t.result.strategies} />
++                  <RagAnswer result={t.result} />
++                </>
++              )}
++            </Box>
++          ))}
++          {loading && (
++            <Box display="flex" alignItems="center" gap={2} py={2}>
++              <CircularProgress size={22} />
++              <Typography variant="body2" color="text.secondary">
++                Running strategies, searching filings and asking the local model…
++              </Typography>
++            </Box>
++          )}
++          <div ref={bottomRef} />
++        </Box>
++
++        <Divider />
++        <Box component="form" onSubmit={askFollowUp} p={2} display="flex" gap={1}>
++          <TextField
++            fullWidth
++            size="small"
++            placeholder={`Ask about ${signal?.stock || 'this stock'}'s filings…`}
++            value={question}
++            onChange={(e) => setQuestion(e.target.value)}
++            disabled={loading}
++          />
++          <Button type="submit" variant="contained" disabled={loading || !question.trim()}>
++            <Send fontSize="small" />
++          </Button>
++        </Box>
++      </Box>
++    </Drawer>
++  )
++}
+diff --git a/frontend_react/src/components/Layout.jsx b/frontend_react/src/components/Layout.jsx
+index e2773e5..b514d2d 100644
+--- a/frontend_react/src/components/Layout.jsx
++++ b/frontend_react/src/components/Layout.jsx
+@@ -31,6 +31,7 @@ import {
+   Logout,
+   Person,
+   Badge,
++  MenuBook,
+ } from '@mui/icons-material'
+ import { useAuth } from '../contexts/AuthContext'
+ import { signalAPI } from '../services/api'
+@@ -47,6 +48,7 @@ const menuItems = [
+   { text: 'Signals', icon: <Notifications />, path: '/signals' },
+   { text: 'Hermes Agent', icon: <SmartToy />, path: '/hermes-agent' },
+   { text: 'ML Strategies', icon: <Psychology />, path: '/ml-strategies' },
++  { text: 'Filing Research', icon: <MenuBook />, path: '/research' },
+ ]
+ 
+ export default function Layout({ children }) {
+diff --git a/frontend_react/src/components/RagAnswer.jsx b/frontend_react/src/components/RagAnswer.jsx
+new file mode 100644
+index 0000000..aea6a78
+--- /dev/null
++++ b/frontend_react/src/components/RagAnswer.jsx
+@@ -0,0 +1,151 @@
++import React, { useState } from 'react'
++import {
++  Box,
++  Typography,
++  Chip,
++  Collapse,
++  Link,
++  Alert,
++  Divider,
++  Tooltip,
++} from '@mui/material'
++import { Description, ExpandMore, ExpandLess } from '@mui/icons-material'
++
++// Strategy outputs as a compact row of chips
++export function StrategySummary({ strategies }) {
++  if (!strategies) return null
++  const chips = []
++  const color = (v) =>
++    /BUY|UP|STRONG_CANDIDATE|BULLISH/.test(v) ? 'success'
++      : /SELL|DOWN|SHORT|BEARISH|AVOID/.test(v) ? 'error' : 'default'
++
++  if (strategies.pivot) {
++    const p = strategies.pivot
++    chips.push({
++      label: `Pivot: ${p.signal.replace('_', ' ')}`,
++      color: color(p.signal),
++      tip: `${p.description}. S1 ${p.pivot_points.support_1} · P ${p.pivot_points.pivot_point} · R1 ${p.pivot_points.resistance_1}`,
++    })
++  }
++  if (strategies.next_day) {
++    const n = strategies.next_day
++    chips.push({ label: `Next day: ${n.prediction} ${n.confidence}%`, color: color(n.prediction), tip: n.recommendation })
++  }
++  if (strategies.screener) {
++    const s = strategies.screener
++    chips.push({ label: `Screener: ${s.recommendation.replace('_', ' ')}`, color: color(s.recommendation), tip: s.reasons.join(' · ') })
++  }
++  if (strategies.index_event && !strategies.index_event.error) {
++    const e = strategies.index_event
++    chips.push({
++      label: `Index event: ${e.action}`,
++      color: color(e.action),
++      tip: `${e.rationale} Target ${e.target_price ?? '—'}, position ${e.position_size_pct}%`,
++    })
++  }
++  if (strategies.volume?.ratio) {
++    chips.push({ label: `Volume ${strategies.volume.ratio}× avg`, color: strategies.volume.ratio >= 2 ? 'warning' : 'default', tip: `20-day average ${strategies.volume.avg_20d.toLocaleString()}` })
++  }
++
++  return (
++    <Box mb={1.5}>
++      <Box display="flex" flexWrap="wrap" gap={1}>
++        {chips.map((c) => (
++          <Tooltip key={c.label} title={c.tip || ''}>
++            <Chip size="small" label={c.label} color={c.color} variant="outlined" />
++          </Tooltip>
++        ))}
++      </Box>
++      {strategies.as_of && (
++        <Typography variant="caption" color="text.disabled" display="block" mt={0.5}>
++          Prices as of {strategies.as_of}
++          {strategies.notes?.length ? ` · ${strategies.notes.join(' ')}` : ''}
++        </Typography>
++      )}
++    </Box>
++  )
++}
++
++function SourceItem({ source, open, onToggle }) {
++  return (
++    <Box id={`src-${source.ref}`} sx={{ py: 1 }}>
++      <Box display="flex" alignItems="center" gap={1} sx={{ cursor: 'pointer' }} onClick={onToggle}>
++        <Chip size="small" label={source.ref} color="primary" />
++        <Typography variant="body2" sx={{ flex: 1 }}>
++          {source.symbol} {source.doc_type}
++          {source.filed_date ? ` · ${source.filed_date}` : ''}
++          {source.section ? ` · ${source.section}` : ''}
++        </Typography>
++        <Typography variant="caption" color="text.disabled">
++          {Math.round(source.similarity * 100)}% match
++        </Typography>
++        {open ? <ExpandLess fontSize="small" /> : <ExpandMore fontSize="small" />}
++      </Box>
++      <Collapse in={open}>
++        <Typography variant="body2" sx={{ mt: 1, pl: 4, color: 'text.primary', opacity: 0.85, whiteSpace: 'pre-wrap' }}>
++          {source.excerpt}
++        </Typography>
++        {source.url && (
++          <Link href={source.url} target="_blank" rel="noreferrer" variant="caption" sx={{ pl: 4 }}>
++            Open filing on SEC.gov
++          </Link>
++        )}
++      </Collapse>
++    </Box>
++  )
++}
++
++// Answer text with clickable [n] citations, then the cited sources
++export default function RagAnswer({ result }) {
++  const [openRef, setOpenRef] = useState(null)
++  if (!result) return null
++
++  const parts = result.answer.split(/(\[\d+\])/g)
++  const jump = (ref) => {
++    setOpenRef(ref)
++    document.getElementById(`src-${ref}`)?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
++  }
++
++  return (
++    <Box>
++      {!result.llm_used && (
++        <Alert severity="warning" sx={{ mb: 1.5 }}>
++          Local LLM unavailable, showing the most relevant filing passages instead.
++        </Alert>
++      )}
++      <Typography variant="body1" component="div" sx={{ whiteSpace: 'pre-wrap', lineHeight: 1.6 }}>
++        {parts.map((part, i) => {
++          const m = part.match(/^\[(\d+)\]$/)
++          if (!m) return <React.Fragment key={i}>{part}</React.Fragment>
++          const ref = Number(m[1])
++          return (
++            <Link key={i} component="button" onClick={() => jump(ref)} sx={{ verticalAlign: 'baseline', fontWeight: 600 }}>
++              [{ref}]
++            </Link>
++          )
++        })}
++      </Typography>
++      <Typography variant="caption" color="text.disabled" display="block" mt={1}>
++        {result.llm_used ? `${result.model} · ${(result.latency_ms / 1000).toFixed(1)}s` : 'retrieval only'}
++      </Typography>
++
++      {result.sources?.length > 0 && (
++        <>
++          <Divider sx={{ my: 2 }} />
++          <Box display="flex" alignItems="center" gap={1} mb={0.5}>
++            <Description fontSize="small" color="primary" />
++            <Typography variant="subtitle2">Sources from filings</Typography>
++          </Box>
++          {result.sources.map((s) => (
++            <SourceItem
++              key={s.chunk_id}
++              source={s}
++              open={openRef === s.ref}
++              onToggle={() => setOpenRef(openRef === s.ref ? null : s.ref)}
++            />
++          ))}
++        </>
++      )}
++    </Box>
++  )
++}
+diff --git a/frontend_react/src/pages/Research.jsx b/frontend_react/src/pages/Research.jsx
+new file mode 100644
+index 0000000..6040a40
+--- /dev/null
++++ b/frontend_react/src/pages/Research.jsx
+@@ -0,0 +1,226 @@
++import React, { useEffect, useState } from 'react'
++import {
++  Box,
++  Typography,
++  Paper,
++  Grid,
++  TextField,
++  Button,
++  Chip,
++  Alert,
++  CircularProgress,
++  Table,
++  TableHead,
++  TableRow,
++  TableCell,
++  TableBody,
++  Link,
++} from '@mui/material'
++import { Search, CloudDownload, Refresh } from '@mui/icons-material'
++import { toast } from 'react-toastify'
++import { ragAPI, isPremium, isSystemAdmin } from '../services/api'
++import { useAuth } from '../contexts/AuthContext'
++import RagAnswer, { StrategySummary } from '../components/RagAnswer'
++
++function StatusBar({ status }) {
++  if (!status) return null
++  const o = status.ollama
++  return (
++    <Box display="flex" flexWrap="wrap" gap={1} mb={3}>
++      <Chip label={`${status.documents} documents · ${status.chunks} chunks`} variant="outlined" />
++      <Chip label={`Embeddings: ${status.embedding_model.split('/').pop()}`} variant="outlined" />
++      <Chip
++        label={o.reachable ? (o.model_pulled ? `LLM: ${o.model} ready` : `LLM: run "ollama pull ${o.model}"`) : 'LLM: Ollama not running'}
++        color={o.reachable && o.model_pulled ? 'success' : 'warning'}
++        variant="outlined"
++      />
++    </Box>
++  )
++}
++
++export default function Research() {
++  const { user } = useAuth()
++  const [status, setStatus] = useState(null)
++  const [docs, setDocs] = useState([])
++  const [symbol, setSymbol] = useState('')
++  const [question, setQuestion] = useState('')
++  const [result, setResult] = useState(null)
++  const [asking, setAsking] = useState(false)
++  const [ingestSymbols, setIngestSymbols] = useState('')
++
++  const load = async () => {
++    try {
++      const s = await ragAPI.status()
++      setStatus(s.data)
++      if (s.data.can_use_rag) setDocs((await ragAPI.documents()).data)
++    } catch (err) {
++      toast.error('Could not load research status')
++    }
++  }
++
++  useEffect(() => { load() }, [])
++
++  // Poll while an admin ingestion job runs
++  useEffect(() => {
++    if (!status?.ingest_job?.running) return
++    const t = setTimeout(load, 4000)
++    return () => clearTimeout(t)
++  }, [status])
++
++  const ask = async (e) => {
++    e.preventDefault()
++    if (!question.trim()) return
++    setAsking(true)
++    setResult(null)
++    try {
++      const res = await ragAPI.ask({ question, symbol: symbol.trim() || undefined })
++      setResult(res.data)
++    } catch (err) {
++      toast.error(err.response?.data?.detail || err.response?.data?.error || 'Question failed')
++    } finally {
++      setAsking(false)
++    }
++  }
++
++  const ingest = async () => {
++    const symbols = ingestSymbols.split(/[\s,]+/).filter(Boolean)
++    if (!symbols.length) return
++    try {
++      await ragAPI.ingest({ symbols })
++      toast.success(`Ingesting filings for ${symbols.join(', ')}`)
++      setIngestSymbols('')
++      setTimeout(load, 1500)
++    } catch (err) {
++      toast.error(err.response?.data?.detail || err.response?.data?.error || 'Could not start ingestion')
++    }
++  }
++
++  if (user && !isPremium(user)) {
++    return (
++      <Box>
++        <Typography variant="h4" gutterBottom>Filing Research</Typography>
++        <Alert severity="info">
++          Filing research and the local AI assistant are for Premium Quant Analyst accounts. Ask a System Admin to
++          upgrade your role.
++        </Alert>
++      </Box>
++    )
++  }
++
++  const job = status?.ingest_job
++
++  return (
++    <Box>
++      <Box display="flex" justifyContent="space-between" alignItems="center" mb={2}>
++        <Typography variant="h4">Filing Research</Typography>
++        <Button startIcon={<Refresh />} variant="outlined" onClick={load}>Refresh</Button>
++      </Box>
++      <StatusBar status={status} />
++
++      <Grid container spacing={3}>
++        <Grid item xs={12} lg={7}>
++          <Paper sx={{ p: 3 }}>
++            <Box component="form" onSubmit={ask} display="flex" gap={2} flexWrap="wrap" mb={2}>
++              <TextField
++                label="Ticker (optional)"
++                size="small"
++                value={symbol}
++                onChange={(e) => setSymbol(e.target.value.toUpperCase())}
++                sx={{ width: 140 }}
++              />
++              <TextField
++                label="Question"
++                size="small"
++                value={question}
++                onChange={(e) => setQuestion(e.target.value)}
++                placeholder="What supply-chain risks does the latest 10-K describe?"
++                sx={{ flex: 1, minWidth: 240 }}
++              />
++              <Button type="submit" variant="contained" startIcon={<Search />} disabled={asking}>Ask</Button>
++            </Box>
++            {asking && (
++              <Box display="flex" alignItems="center" gap={2} py={3}>
++                <CircularProgress size={22} />
++                <Typography variant="body2" color="text.secondary">Searching filings and asking the local model…</Typography>
++              </Box>
++            )}
++            {result && (
++              <>
++                <StrategySummary strategies={result.strategies} />
++                <RagAnswer result={result} />
++              </>
++            )}
++            {!asking && !result && (
++              <Typography variant="body2" color="text.secondary">
++                Answers come only from ingested filings and cite them. Add a ticker to search one company and see its
++                strategy signals.
++              </Typography>
++            )}
++          </Paper>
++        </Grid>
++
++        <Grid item xs={12} lg={5}>
++          {isSystemAdmin(user) && (
++            <Paper sx={{ p: 3, mb: 3 }}>
++              <Typography variant="h6" gutterBottom>Ingest SEC filings</Typography>
++              <Box display="flex" gap={1}>
++                <TextField
++                  size="small"
++                  fullWidth
++                  placeholder="AAPL, NVDA, PLTR"
++                  value={ingestSymbols}
++                  onChange={(e) => setIngestSymbols(e.target.value.toUpperCase())}
++                  disabled={job?.running}
++                />
++                <Button variant="contained" startIcon={<CloudDownload />} onClick={ingest} disabled={job?.running}>
++                  Ingest
++                </Button>
++              </Box>
++              {job?.running && <Alert severity="info" sx={{ mt: 2 }}>Ingesting {job.last?.symbols?.join(', ')}…</Alert>}
++              {!job?.running && job?.last && (
++                <Alert severity={job.last.errors?.length ? 'warning' : 'success'} sx={{ mt: 2 }}>
++                  Last run: {job.last.documents ?? 0} filings, {job.last.chunks ?? 0} chunks
++                  {job.last.errors?.length ? ` · ${job.last.errors.join('; ')}` : ''}
++                </Alert>
++              )}
++            </Paper>
++          )}
++
++          <Paper sx={{ p: 3 }}>
++            <Typography variant="h6" gutterBottom>Documents ({docs.length})</Typography>
++            {docs.length === 0 ? (
++              <Typography variant="body2" color="text.secondary">
++                Nothing ingested yet. Run <code>python manage.py ingest_filings --symbols AAPL</code>.
++              </Typography>
++            ) : (
++              <Box sx={{ maxHeight: 480, overflow: 'auto' }}>
++                <Table size="small" stickyHeader>
++                  <TableHead>
++                    <TableRow>
++                      <TableCell>Ticker</TableCell>
++                      <TableCell>Type</TableCell>
++                      <TableCell>Filed</TableCell>
++                      <TableCell align="right">Chunks</TableCell>
++                    </TableRow>
++                  </TableHead>
++                  <TableBody>
++                    {docs.map((d) => (
++                      <TableRow key={d.id} hover>
++                        <TableCell>{d.symbol}</TableCell>
++                        <TableCell>
++                          {d.url ? <Link href={d.url} target="_blank" rel="noreferrer">{d.doc_type}</Link> : d.doc_type}
++                        </TableCell>
++                        <TableCell>{d.filed_date || '—'}</TableCell>
++                        <TableCell align="right">{d.chunks}</TableCell>
++                      </TableRow>
++                    ))}
++                  </TableBody>
++                </Table>
++              </Box>
++            )}
++          </Paper>
++        </Grid>
++      </Grid>
++    </Box>
++  )
++}
+diff --git a/frontend_react/src/pages/Signals.jsx b/frontend_react/src/pages/Signals.jsx
+index e0fb60b..7b6bc5b 100644
+--- a/frontend_react/src/pages/Signals.jsx
++++ b/frontend_react/src/pages/Signals.jsx
+@@ -13,6 +13,7 @@ import {
+   IconButton,
+   Tabs,
+   Tab,
++  Tooltip,
+ } from '@mui/material'
+ import {
+   TrendingUp,
+@@ -20,8 +21,11 @@ import {
+   Visibility,
+   Close,
+   Refresh,
++  AutoAwesome,
+ } from '@mui/icons-material'
+-import { signalAPI } from '../services/api'
++import { signalAPI, isPremium } from '../services/api'
++import { useAuth } from '../contexts/AuthContext'
++import AskHermesDrawer from '../components/AskHermesDrawer'
+ import { formatCurrency } from '../utils/format'
+ import { toast } from 'react-toastify'
+ import { useNavigate } from 'react-router-dom'
+@@ -31,6 +35,8 @@ export default function Signals() {
+   const [loading, setLoading] = useState(true)
+   const [filter, setFilter] = useState('all') // all, unread, buy, sell
+   const navigate = useNavigate()
++  const { user } = useAuth()
++  const [askSignal, setAskSignal] = useState(null)
+ 
+   useEffect(() => {
+     loadSignals()
+@@ -233,6 +239,20 @@ export default function Signals() {
+                       Mark Read
+                     </Button>
+                   )}
++                  <Tooltip title={isPremium(user) ? 'Strategy signals + filing evidence, explained by the local AI' : 'Premium Quant Analyst feature'}>
++                    <span>
++                      <Button
++                        variant="outlined"
++                        size="small"
++                        startIcon={<AutoAwesome />}
++                        onClick={() => setAskSignal(signal)}
++                        disabled={!isPremium(user)}
++                        sx={{ ml: 1 }}
++                      >
++                        Ask Hermes
++                      </Button>
++                    </span>
++                  </Tooltip>
+                 </Box>
+                 <IconButton
+                   size="small"
+@@ -246,6 +266,8 @@ export default function Signals() {
+           </Grid>
+         ))}
+       </Grid>
++
++      <AskHermesDrawer signal={askSignal} open={!!askSignal} onClose={() => setAskSignal(null)} />
+     </Box>
+   )
+ }
+\ No newline at end of file
+diff --git a/frontend_react/src/services/api.js b/frontend_react/src/services/api.js
+index 2d3c564..4439669 100644
+--- a/frontend_react/src/services/api.js
++++ b/frontend_react/src/services/api.js
+@@ -143,5 +143,20 @@ export const hermAPI = {
+   listBots: () => api.get('/herm/list/'),
+ }
+ 
++// RAG: questions over SEC filings, answered by the local LLM (Premium / Admin)
++// Long timeout: a local model on CPU can take a minute to answer.
++export const ragAPI = {
++  status: () => api.get('/rag/status/'),
++  ask: (data) => api.post('/rag/ask/', data, { timeout: 300000 }),
++  signalBrief: (signalId, data = {}) => api.post(`/rag/signal-brief/${signalId}/`, data, { timeout: 300000 }),
++  documents: (symbol) => api.get('/rag/documents/', { params: symbol ? { symbol } : {} }),
++  history: () => api.get('/rag/history/'),
++  ingest: (data) => api.post('/rag/ingest/', data),
++  strategyMetrics: (symbol) => api.get('/strategy-metrics/', { params: symbol ? { symbol } : {} }),
++}
++
++export const isPremium = (user) => !!user && ['premium', 'admin'].includes(user.role)
++export const isSystemAdmin = (user) => !!user && user.role === 'admin'
++
+ export default api
+ 
+-- 
+2.43.0
+

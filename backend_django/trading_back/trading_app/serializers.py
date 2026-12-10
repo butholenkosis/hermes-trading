@@ -12,11 +12,13 @@ class UserSerializer(serializers.ModelSerializer):
     
     class Meta:
         model = User
-        fields = ['id', 'email', 'username', 'name', 'userid', 'balance', 'is_active', 'date_joined', 'last_login', 'password', 'password_confirm']
-        read_only_fields = ['id', 'date_joined', 'last_login']
+        fields = ['id', 'email', 'username', 'name', 'userid', 'balance', 'role', 'is_active', 'date_joined', 'last_login', 'password', 'password_confirm']
+        read_only_fields = ['id', 'role', 'date_joined', 'last_login']  # role is changed only by admins (set_role)
     
     def validate(self, attrs):
-        if attrs['password'] != attrs['password_confirm']:
+        # Profile updates send no password; only compare when one is being set
+        if ('password' in attrs or 'password_confirm' in attrs) and \
+                attrs.get('password') != attrs.get('password_confirm'):
             raise serializers.ValidationError("Passwords don't match")
         return attrs
     

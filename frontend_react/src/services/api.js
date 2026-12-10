@@ -143,5 +143,20 @@ export const hermAPI = {
   listBots: () => api.get('/herm/list/'),
 }
 
+// RAG: questions over SEC filings, answered by the local LLM (Premium / Admin)
+// Long timeout: a local model on CPU can take a minute to answer.
+export const ragAPI = {
+  status: () => api.get('/rag/status/'),
+  ask: (data) => api.post('/rag/ask/', data, { timeout: 300000 }),
+  signalBrief: (signalId, data = {}) => api.post(`/rag/signal-brief/${signalId}/`, data, { timeout: 300000 }),
+  documents: (symbol) => api.get('/rag/documents/', { params: symbol ? { symbol } : {} }),
+  history: () => api.get('/rag/history/'),
+  ingest: (data) => api.post('/rag/ingest/', data),
+  strategyMetrics: (symbol) => api.get('/strategy-metrics/', { params: symbol ? { symbol } : {} }),
+}
+
+export const isPremium = (user) => !!user && ['premium', 'admin'].includes(user.role)
+export const isSystemAdmin = (user) => !!user && user.role === 'admin'
+
 export default api
 

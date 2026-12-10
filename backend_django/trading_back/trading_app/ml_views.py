@@ -3,7 +3,7 @@ ML Model API Views
 """
 
 from rest_framework.decorators import api_view, permission_classes
-from rest_framework.permissions import AllowAny
+from .permissions import IsPremium
 from rest_framework.response import Response
 from rest_framework import status
 
@@ -20,7 +20,7 @@ index_strategy = IndexRebalancingStrategy()
 
 
 @api_view(['POST'])
-@permission_classes([AllowAny])
+@permission_classes([IsPremium])
 def pivot_analysis(request):
     """
     Pivot Point Analysis
@@ -40,7 +40,7 @@ def pivot_analysis(request):
 
 
 @api_view(['POST'])
-@permission_classes([AllowAny])
+@permission_classes([IsPremium])
 def next_day_prediction(request):
     """
     Next-Day Price Prediction
@@ -70,7 +70,7 @@ def next_day_prediction(request):
 
 
 @api_view(['POST'])
-@permission_classes([AllowAny])
+@permission_classes([IsPremium])
 def stock_screener_analysis(request):
     """
     Stock Screener for Index Addition
@@ -94,7 +94,7 @@ def stock_screener_analysis(request):
 
 
 @api_view(['POST'])
-@permission_classes([AllowAny])
+@permission_classes([IsPremium])
 def index_rebalancing_analysis(request):
     """
     Index Reconstitution Event Analysis

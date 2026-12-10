@@ -13,6 +13,7 @@ import {
   IconButton,
   Tabs,
   Tab,
+  Tooltip,
 } from '@mui/material'
 import {
   TrendingUp,
@@ -20,8 +21,11 @@ import {
   Visibility,
   Close,
   Refresh,
+  AutoAwesome,
 } from '@mui/icons-material'
-import { signalAPI } from '../services/api'
+import { signalAPI, isPremium } from '../services/api'
+import { useAuth } from '../contexts/AuthContext'
+import AskHermesDrawer from '../components/AskHermesDrawer'
 import { formatCurrency } from '../utils/format'
 import { toast } from 'react-toastify'
 import { useNavigate } from 'react-router-dom'
@@ -31,6 +35,8 @@ export default function Signals() {
   const [loading, setLoading] = useState(true)
   const [filter, setFilter] = useState('all') // all, unread, buy, sell
   const navigate = useNavigate()
+  const { user } = useAuth()
+  const [askSignal, setAskSignal] = useState(null)
 
   useEffect(() => {
     loadSignals()
@@ -233,6 +239,20 @@ export default function Signals() {
                       Mark Read
                     </Button>
                   )}
+                  <Tooltip title={isPremium(user) ? 'Strategy signals + filing evidence, explained by the local AI' : 'Premium Quant Analyst feature'}>
+                    <span>
+                      <Button
+                        variant="outlined"
+                        size="small"
+                        startIcon={<AutoAwesome />}
+                        onClick={() => setAskSignal(signal)}
+                        disabled={!isPremium(user)}
+                        sx={{ ml: 1 }}
+                      >
+                        Ask Hermes
+                      </Button>
+                    </span>
+                  </Tooltip>
                 </Box>
                 <IconButton
                   size="small"
@@ -246,6 +266,8 @@ export default function Signals() {
           </Grid>
         ))}
       </Grid>
+
+      <AskHermesDrawer signal={askSignal} open={!!askSignal} onClose={() => setAskSignal(null)} />
     </Box>
   )
 }

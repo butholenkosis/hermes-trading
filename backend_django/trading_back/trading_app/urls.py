@@ -31,3 +31,10 @@ urlpatterns += [
     path('herm/<int:bot_id>/status/', herm_trades.get_herm_bot_status, name='herm_bot_status'),
     path('herm/list/', herm_trades.list_herm_bots, name='list_herm_bots'),
 ]
+
+# RAG (filings + local LLM) and strategy audit trail
+from . import rag_views
+urlpatterns += [
+    path('rag/', url_include('trading_app.rag_urls')),
+    path('strategy-metrics/', rag_views.strategy_metrics, name='strategy-metrics'),
+]

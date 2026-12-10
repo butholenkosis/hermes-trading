@@ -31,6 +31,7 @@ import {
   Logout,
   Person,
   Badge,
+  MenuBook,
 } from '@mui/icons-material'
 import { useAuth } from '../contexts/AuthContext'
 import { signalAPI } from '../services/api'
@@ -47,6 +48,7 @@ const menuItems = [
   { text: 'Signals', icon: <Notifications />, path: '/signals' },
   { text: 'Hermes Agent', icon: <SmartToy />, path: '/hermes-agent' },
   { text: 'ML Strategies', icon: <Psychology />, path: '/ml-strategies' },
+  { text: 'Filing Research', icon: <MenuBook />, path: '/research' },
 ]
 
 export default function Layout({ children }) {

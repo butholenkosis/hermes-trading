@@ -4,3 +4,5 @@ db.sqlite3
 .env
 schema_from_sqlite.json
 venv/
+node_modules/
+frontend_react/build/
