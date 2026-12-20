@@ -94,6 +94,16 @@ function SourceItem({ source, open, onToggle }) {
     </Box>
   )
 }
+// Turn the model's **bold** and "* " bullet lines into real formatting
+const renderText = (text, keyBase) =>
+  text
+    .replace(/^\s*[*-]\s+/gm, '• ')
+    .split(/(\*\*[^*]+\*\*)/g)
+    .map((t, j) =>
+      /^\*\*[^*]+\*\*$/.test(t)
+        ? <strong key={`${keyBase}-${j}`}>{t.slice(2, -2)}</strong>
+        : <React.Fragment key={`${keyBase}-${j}`}>{t}</React.Fragment>
+    )
 
 // Answer text with clickable [n] citations, then the cited sources
 export default function RagAnswer({ result }) {
@@ -116,7 +126,7 @@ export default function RagAnswer({ result }) {
       <Typography variant="body1" component="div" sx={{ whiteSpace: 'pre-wrap', lineHeight: 1.6 }}>
         {parts.map((part, i) => {
           const m = part.match(/^\[(\d+)\]$/)
-          if (!m) return <React.Fragment key={i}>{part}</React.Fragment>
+          if (!m) return <React.Fragment key={i}>{renderText(part, i)}</React.Fragment>
           const ref = Number(m[1])
           return (
             <Link key={i} component="button" onClick={() => jump(ref)} sx={{ verticalAlign: 'baseline', fontWeight: 600 }}>
