@@ -1,590 +1,246 @@
-# Hermes Trading Platform
+# Hermes Trading: A PostgreSQL and pgvector Platform for Explainable Trading Signals
 
-[![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![Python](https://img.shields.io/badge/python-3.8+-blue.svg)](https://www.python.org/downloads/)
-[![Django](https://img.shields.io/badge/django-4.2-green.svg)](https://www.djangoproject.com/)
-[![React](https://img.shields.io/badge/react-18-blue.svg)](https://reactjs.org/)
-[![Status](https://img.shields.io/badge/status-active-success.svg)]()
+**AIM5012 final project** · Leon Selvaraj Bhupathi · Tafadzwa Tamawenyu · Butholenkosi Sibanda
+**Repository:** https://github.com/butholenkosis/hermes-trading
 
-## Overview
+Hermes Trading is a full-stack trading simulator (Django REST + React) whose signals explain themselves. Four rule-based strategies (pivot points, a next-day heuristic, an index-eligibility screener and an index-rebalancing event model) raise **Signals**. A retrieval-augmented generation (RAG) layer then answers, for each signal, *how the price levels, the next-day prediction and the risk clauses in the company's SEC filings line up*. It cites the filing passages it used.
 
-**Hermes Trading** is a full-stack trading simulation platform with **real-time market data integration**, portfolio management, **trading signals**, **AI-powered automated trading bots**, and ML-powered trading strategies. Built with Django REST Framework (backend) and React (frontend), Hermes provides a realistic trading experience with automatic price updates, comprehensive performance tracking, intelligent buy/sell signals, and fully automated trading bots powered by machine learning.
+Relational trading data and filing embeddings live in **one PostgreSQL 16 database with the pgvector extension**. Embeddings come from a local model (all-MiniLM-L6-v2) and answers from a local LLM (Llama 3.2 via Ollama), so nothing leaves your machine.
 
-Named after the Greek god of commerce and trade, Hermes combines speed, intelligence, and strategic thinking to help you master the art of trading.
-
----
-
-**Documentation:**
-- [Backend Documentation](backend_django/README.md) - API setup & endpoints
-- [Frontend Documentation](frontend_react/README.md) - React app & components
-
----
-
-##  Key Features
-
-###  Core Trading Functionality
-- **Real-Time Stock Prices** - Integration with Yahoo Finance API for live market data
-- **Automatic Price Updates** - Holdings refresh every 30 seconds with current market prices
-- **Interactive Price Charts** - Historical price visualization with multiple time periods (1D, 1W, 1M, 3M, 1Y, 5Y)
-- **Smart Buy/Sell Interface** - Auto-fetch current prices before trading
-- **Portfolio Management** - Track holdings, calculate P/L, monitor performance
-- **Realized P/L Tracking** - Track actual profits/losses from closed positions
-- **Hermes Branding** - Professional gold logo and interface design
-
-### 🤖 Hermes AI Trading Bot
-- **Automated Trading Bots** - Create AI-powered trading bots with customizable risk profiles
-- **Multi-Strategy Integration** - Combines 4 ML strategies:
-  - Pivot Point Analysis
-  - Next-Day Price Prediction
-  - Stock Screener
-  - Index Rebalancing Strategy
-- **Risk-Based Configuration** - THREE risk profiles:
-  - **LOW**: 2%/month return, conservative (blue chips)
-  - **MEDIUM**: 5%/month return, balanced (growth stocks)
-  - **HIGH**: 10%/month return, aggressive (high volatility)
-- **Automatic Position Management** - Stop loss, take profit, and position sizing based on risk level
-- **Performance Tracking** - Real-time ROI, win rate, and trade statistics
-- **Backtesting System** - Test bot strategies on historical data before live trading
-- **Bot Management Dashboard** - Create, monitor, pause, and manage multiple trading bots
-
-###  Trading Signals
-- **Index Addition Alerts** - Get notified when stocks enter NASDAQ 100 or S&P 500
-- **Action Recommendations** - Buy, Sell, Watch, or Hold signals
-- **Unread Badge Notifications** - Visual alerts in navigation menu with count
-- **Signal Filtering** - Filter by All, Unread, Buy, Sell, Watch
-- **Quick Trade Actions** - Buy directly from signal cards
-- **Signal Management** - Mark as read or dismiss signals
-- **Auto-Refresh** - Signal count updates every 60 seconds
-
-###  Performance Tracking
-- **Historical Performance Charts** - Track portfolio value from purchase date forward
-- **Individual Stock Analysis** - View performance of specific stocks
-- **Automatic Snapshots** - System saves portfolio state every 30 seconds
-- **Multiple Time Periods** - Analyze performance across different timeframes (1D to 5Y)
-- **Best/Worst Performers** - Identify top and bottom performing stocks
-- **Unrealized vs Realized P/L** - Separate tracking for open and closed positions
-
-###  ML Trading Strategies
-- **Pivot Point Analysis** - Technical analysis for support/resistance levels
-- **Next-Day Price Prediction** - ML-based price movement forecasting
-- **Stock Screener** - Analyze stocks for index addition eligibility
-- **Index Rebalancing Analysis** - Track index reconstitution events
-
-###  User Management
-- **Custom User Authentication** - Token-based secure authentication
-- **Account Balance Tracking** - Real-time balance updates
-- **Transaction History** - Complete audit trail of all activities
-- **Profile Management** - Update user information and preferences
+| Where to look | What |
+| --- | --- |
+| [Quick start](#4-setup-and-run) | Run everything on a laptop |
+| [`database/schema.sql`](database/schema.sql) | Full database schema (22 tables, pgvector, all indexes) |
+| [`database/samples/`](database/samples/) | CSV samples of every dataset, real and simulated |
+| [Datasets](#2-datasets) | Sources, links, attributes, simulated-data generator |
+| [`backend_django/db_assignment/`](backend_django/db_assignment/) | EXPLAIN ANALYZE queries + outputs, RAG evaluation results |
+| [`backend_django/README.md`](backend_django/README.md) | Full API reference and troubleshooting |
+| [`RAG_SETUP.md`](RAG_SETUP.md) | RAG details: ingestion, roles, market loop |
 
 ---
 
-## 🚀 Quick Start
-
-### Prerequisites
-- **Python 3.8+**
-- **Node.js 16+**
-- **npm or yarn**
-- **Git**
-
-### Installation
-
-#### 1️⃣ Clone the Repository
-```bash
-git clone https://github.com/Leonsb25/Ai_trading.git
-cd Ai_trading
-```
-
-#### 2️⃣ Backend Setup (Django)
-
-```bash
-# Create and activate virtual environment
-python -m venv venv
-
-# On Windows (Git Bash):
-source venv/Scripts/activate
-
-# On Windows (Command Prompt):
-venv\Scripts\activate
-
-# On macOS/Linux:
-source venv/bin/activate
-
-# Navigate to Django project
-cd backend_django/trading_back
-
-# Install dependencies
-pip install -r ../requirements.txt
-
-# Run migrations
-python manage.py makemigrations
-python manage.py migrate
-
-# Create superuser (optional)
-python manage.py createsuperuser
-
-# Start development server
-python manage.py runserver
-```
-
-Backend will run at: **http://127.0.0.1:8000/**
-
-#### 3️⃣ Frontend Setup (React)
-
-Open a **new terminal**:
-
-```bash
-cd frontend_react
-
-# Install dependencies
-npm install
-
-# Start development server
-npm start
-```
-
-Frontend will open at: **http://localhost:3000/**
-
----
-
-##  Testing Features
-
-### Create Test User and Signals
-
-```bash
-cd backend_django/trading_back
-source ../../venv/Scripts/activate  # Windows Git Bash
-python manage.py shell
-```
-
-Then:
-```python
-from trading_app.models import User, Signal
-from decimal import Decimal
-
-# Create test user
-user = User.objects.create_user(
-    username='testuser',
-    email='test@example.com',
-    password='testpass123',
-    name='Test User'
-)
-user.balance = Decimal('5000.00')
-user.save()
-
-# Create test signals
-Signal.objects.create(
-    user=user,
-    stock='TSLA',
-    signal_type='index_addition',
-    action='buy',
-    title='TSLA Added to NASDAQ 100',
-    description='Tesla has been added to the NASDAQ 100 index.',
-    index_name='NASDAQ 100',
-    current_price=Decimal('250.00'),
-    is_read=False,
-    is_active=True
-)
-
-Signal.objects.create(
-    user=user,
-    stock='NVDA',
-    signal_type='index_addition',
-    action='watch',
-    title='NVDA Added to S&P 500',
-    description='NVIDIA has been added to the S&P 500 index.',
-    index_name='S&P 500',
-    current_price=Decimal('495.00'),
-    is_read=False,
-    is_active=True
-)
-
-print(" Test user and signals created!")
-print(f"Login: test@example.com / testpass123")
-quit()
-```
-
-### Run Hermes Bot Backtest
-
-```bash
-cd backend_django/trading_back
-source ../../venv/Scripts/activate
-python manage.py backtest_hermes --risk-level MEDIUM --investment 1000
-```
-
-**Backtest Options:**
-- `--bot-id <id>` - Backtest existing bot
-- `--risk-level <LOW|MEDIUM|HIGH>` - Risk profile
-- `--investment <amount>` - Investment amount in dollars
-- `--start-date <YYYY-MM-DD>` - Backtest start date
-- `--end-date <YYYY-MM-DD>` - Backtest end date
-
----
-
-##  API Endpoints
-
-### Base URL
-```
-http://localhost:8000/api/
-```
-
-### Authentication
-All protected endpoints require token authentication:
-```
-Authorization: Token <your_token_here>
-```
-
-### User Endpoints
-- `POST /api/users/register/` - User registration
-- `POST /api/users/login/` - User login (returns token)
-- `POST /api/users/logout/` - User logout
-- `GET /api/users/profile/` - Get user profile
-- `PUT/PATCH /api/users/update_profile/` - Update profile
-
-### Hermes Bot Endpoints
-- `POST /api/herm/create/` - Create new trading bot
-- `GET /api/herm/list/` - List all user's bots
-- `GET /api/herm/<bot_id>/status/` - Get bot performance and status
-
-### Trading Endpoints
-- `POST /api/trading/buy/` - Buy stock
-- `POST /api/trading/sell/` - Sell stock (tracks realized P/L)
-- `POST /api/trading/get_stock_price/` - Fetch real-time stock price with historical data
-
-### Holdings Endpoints
-- `GET /api/holdings/` - List all holdings
-- `POST /api/holdings/refresh_prices/` - Refresh current prices for all holdings
-- `GET /api/holdings/summary/` - Holdings summary
-
-### Portfolio Endpoints
-- `GET /api/portfolio/summary/` - Complete portfolio overview (includes realized P/L)
-- `GET /api/portfolio/performance/` - Performance metrics
-
-### Signal Endpoints
-- `GET /api/signals/` - List all signals
-- `GET /api/signals/active/` - Get only active signals
-- `GET /api/signals/unread_count/` - Get count of unread signals
-- `POST /api/signals/{id}/mark_read/` - Mark signal as read
-- `POST /api/signals/{id}/dismiss/` - Dismiss/deactivate signal
-
-### Performance Tracking Endpoints
-- `POST /api/portfolio-snapshots/save_snapshot/` - Save current portfolio snapshot
-- `GET /api/portfolio-snapshots/portfolio_history/?period=1M` - Get portfolio performance history
-- `GET /api/portfolio-snapshots/stock_history/?stock=AAPL&period=1M` - Get individual stock history
-
-### ML Strategy Endpoints
-- `POST /api/ml/pivot/` - Pivot point analysis
-- `POST /api/ml/predict/` - Next-day price prediction
-- `POST /api/ml/screener/` - Stock screener analysis
-- `POST /api/ml/index-event/` - Index rebalancing analysis
-
----
-
-##  How to Use
-
-### 1. Register & Login
-- Navigate to **http://localhost:3000**
-- Click "Register" to create an account
-- Login with your credentials
-- You'll receive a starting balance for trading
-
-### 2. Make a Deposit
-- Go to **Transactions** page
-- Click "Add Transaction"
-- Select "Deposit" and enter amount
-- Your balance will be updated
-
-### 3. Buy Stocks (Manual Trading)
-- Go to **Trading** page
-- Enter stock symbol (e.g., "AAPL", "GOOGL", "TSLA")
-- Click **"Get Current Price"** to fetch real-time market price
-- View historical price chart
-- Enter quantity of shares
-- Review total cost
-- Click "Buy Stock"
-
-### 4. Create AI Trading Bot
-- Go to **Hermes Agent** page
-- Enter investment amount (minimum $100)
-- Select duration (weeks)
-- Choose risk level:
-  - **LOW**: Conservative, 2%/month target
-  - **MEDIUM**: Balanced, 5%/month target
-  - **HIGH**: Aggressive, 10%/month target
-- Click "Create Herm_trades Bot"
-- Bot will execute trades using ML strategies
-
-### 5. Monitor Performance
-- **Dashboard** - See 4 key metrics:
-  - Total Balance (cash available)
-  - Current Value (holdings value)
-  - Unrealized P/L (open positions)
-  - Realized P/L (profits from closed trades)
-- **Holdings** page - View all your stocks (auto-refreshes every 30s)
-- **Performance** page - Interactive charts showing portfolio history
-- **Hermes Agent** page - Monitor bot performance, ROI, win rate
-
-### 6. Trading Signals
-- Check **Signals** menu for red badge (unread count)
-- View signals: Index additions, buy/sell recommendations
-- Filter by: All, Unread, Buy, Sell, Watch
-- Click **"Buy Now"** to trade directly from signals
-- Mark as read or dismiss signals
-
-### 7. Sell Stocks
-- Go to **Trading** → **Sell** tab
-- Select stock from your holdings
-- System shows current price
-- Enter quantity to sell
-- Realized P/L is calculated and added to your total
-
----
-
-##  Hermes Bot Risk Profiles
-
-### LOW Risk (Conservative)
-- **Expected Return**: 2% per month
-- **Stop Loss**: 5%
-- **Take Profit**: 10%
-- **Max Position**: 20% of capital
-- **Stocks**: Large-cap blue chips (AAPL, MSFT, GOOGL, AMZN, TSLA, META, NVDA, JPM, V, JNJ)
-- **Best For**: Conservative investors seeking steady growth
-
-### MEDIUM Risk (Balanced)
-- **Expected Return**: 5% per month
-- **Stop Loss**: 8%
-- **Take Profit**: 15%
-- **Max Position**: 30% of capital
-- **Stocks**: Growth stocks (AAPL, MSFT, GOOGL, AMZN, TSLA, META, NVDA, AMD, NFLX, DIS)
-- **Best For**: Balanced investors seeking moderate returns
-
-### HIGH Risk (Aggressive)
-- **Expected Return**: 10% per month
-- **Stop Loss**: 15%
-- **Take Profit**: 25%
-- **Max Position**: 40% of capital
-- **Stocks**: High volatility stocks (TSLA, NVDA, AMD, META, NFLX, PLTR, RIVN, LCID, SOFI, HOOD)
-- **Best For**: Aggressive traders comfortable with higher risk
-
----
-
-## 🗂️ Project Structure
+## 1. Repository structure
 
 ```
-Hermes_Trading/
+hermes-trading/
+├── README.md                        ← this file
+├── RAG_SETUP.md                     RAG / ingestion guide
+├── database/
+│   ├── schema.sql                   full schema (pg_dump --schema-only)
+│   └── samples/*.csv                sample rows of every dataset
 ├── backend_django/
+│   ├── requirements.txt             Python 3.11 dependencies
+│   ├── docker-compose.yml           PostgreSQL 16 + pgvector container
+│   ├── db_assignment/               EXPLAIN queries/outputs, candidate indexes, rag_eval_results.json
 │   └── trading_back/
-│       ├── trading_app/
-│       │   ├── models.py              # Database models
-│       │   ├── views.py               # API endpoints
-│       │   ├── serializers.py         # Data serialization
-│       │   ├── urls.py                # API routing
-│       │   ├── herm_trades.py         # Hermes bot API
-│       │   ├── auto_trading_engine.py # Trading engine
-│       │   ├── backtest_hermes_bot.py # Backtesting system
-│       │   ├── ml_models/             # ML strategies
-│       │   │   ├── pivot.py
-│       │   │   ├── nextday_prediction.py
-│       │   │   ├── stock_screener.py
-│       │   │   └── index_rebalancing.py
-│       │   └── management/commands/
-│       │       └── backtest_hermes.py # Backtest CLI
-│       ├── manage.py
-│       └── db.sqlite3
-├── frontend_react/
-│   ├── public/
-│   │   └── hermes_logo.png           # Hermes branding
-│   ├── src/
-│   │   ├── components/
-│   │   │   └── Layout.jsx            # Main layout with logo & badges
-│   │   ├── pages/
-│   │   │   ├── Dashboard.jsx         # Portfolio overview
-│   │   │   ├── Trading.jsx           # Manual trading
-│   │   │   ├── HermesAgent.jsx       # Bot management
-│   │   │   ├── Signals.jsx           # Trading signals
-│   │   │   ├── Holdings.jsx          # Current positions
-│   │   │   └── Performance.jsx       # Performance charts
-│   │   └── services/
-│   │       └── api.js                # API client
-│   └── package.json
-├── venv/                              # Python virtual environment
-├── .gitignore
-└── README.md
+│       ├── .env.example             settings template (copy to .env)
+│       ├── trading_back/settings.py DB connection from .env
+│       └── trading_app/
+│           ├── models.py            all tables, indexes and constraints
+│           ├── migrations/          0001–0008 (0008 = pgvector, RAG, metrics, roles)
+│           ├── views.py, urls.py    core REST API
+│           ├── rag_views.py         /api/rag/* endpoints
+│           ├── permissions.py       retail / premium / admin access
+│           ├── ml_models/           the 4 strategies
+│           ├── rag/                 ingestion, chunking, embeddings, retrieval, LLM, service
+│           ├── data/                sample price CSVs, index_events.csv
+│           └── management/commands/ data loaders, simulator, evaluation (see §5)
+└── frontend_react/                  React 18 UI (Signals, Ask Hermes, Filing Research, …)
 ```
 
 ---
 
-##  Database Models
+## 2. Datasets
 
-### User Model
-- Custom user with email authentication
-- Fields: balance, realized_profit_loss, name, email, userid
+### 2.1 Sources and links
 
-### Transaction Model
-- Types: deposit, withdrawal, buy, sell, dividend, fee
-- Tracks all financial activities with timestamps
+| Dataset | Real / simulated | Source (link) | How it is loaded | Size in our database |
+| --- | --- | --- | --- | --- |
+| Daily stock prices (OHLCV) | Real | Yahoo Finance via the [`yfinance`](https://github.com/ranaroussi/yfinance) library ([finance.yahoo.com](https://finance.yahoo.com)) | `python manage.py load_prices` | 137,946 rows, 108 tickers, 5 years |
+| SEC 10-K / 10-Q filings | Real | SEC EDGAR ([company search](https://www.sec.gov/edgar/search/) · [API docs](https://www.sec.gov/search-filings/edgar-application-programming-interfaces)); Apple [CIK 320193](https://www.sec.gov/edgar/browse/?CIK=320193), NVIDIA [CIK 1045810](https://www.sec.gov/edgar/browse/?CIK=1045810) | `python manage.py ingest_filings --symbols AAPL NVDA` | 4 filings → 483 chunks |
+| Index additions / removals | Real (entered by admin) | Press releases from S&P Dow Jones Indices and Nasdaq | Rows in `trading_app/data/index_events.csv` | Per announcement |
+| Users, holdings, transactions, signals | **Simulated** | `seed_trading_data.py` (this repo) | `python manage.py seed_trading_data` | 20 users, 12,000 transactions, 16,000 signals |
+| Portfolio and stock snapshots | **Simulated** | `seed_trading_data.py` | same | 518,420 + 216,100 rows (90 days) |
+| Strategy results, RAG questions | Generated by the app | `strategy_metrics`, `rag_query` tables | Logged automatically | grows with use |
+| Sample price CSVs | Real | Yahoo Finance | `load_prices --from-csv` | 8 clean-energy tickers in `trading_app/data/prices/` |
 
-### Holding Model
-- Tracks current stock positions
-- Auto-calculates P/L, percentages, current value
+The exact filings used (accession numbers and SEC URLs) are listed in [`database/samples/rag_document.csv`](database/samples/rag_document.csv).
 
-### Signal Model
-- Trading signals with action recommendations
-- Types: index_addition, index_removal, price_target, volume_spike
-- Status: is_read, is_active
+### 2.2 Simulated data: generator and sample
 
-### AutoTradingBot Model
-- Tracks automated trading bots
-- Fields:
-  - Configuration: risk_level, duration, initial_capital
-  - Performance: current_capital, total_profit_loss, roi_percentage
-  - Statistics: total_trades, winning_trades, losing_trades, win_rate
-  - Status: ACTIVE, PAUSED, STOPPED, COMPLETED
-  - ML flags: use_pivot, use_prediction, use_screener, use_index_rebalancing
+All simulated rows come from [`backend_django/trading_back/trading_app/management/commands/seed_trading_data.py`](backend_django/trading_back/trading_app/management/commands/seed_trading_data.py). It uses a fixed random seed (42), so the same command always produces the same data.
 
-### PortfolioSnapshot & StockSnapshot Models
-- Historical performance tracking
-- Automatic snapshots every 30 seconds
+| Parameter (default) | Meaning |
+| --- | --- |
+| `--users 20` | Demo accounts `seed_user_01@hermes.test` … `_20` (password `hermes123`), starting balance $20k–$150k |
+| `--days 90` | Length of history |
+| `--holdings 5` | Random stocks per user from a 20-ticker list |
+| 600 transactions / user | Types weighted buy 40%, sell 30%, deposit 10%, withdrawal 5%, dividend 10%, fee 5%, amounts $50–$5,000 |
+| 800 signals / user | Types index_addition, index_removal, price_target, volume_spike; ~90% active; 60% of signals from the last 3 days are unread (≈2% of all signals) |
+| Portfolio snapshot every 5 minutes | Each holding's price follows a random walk, N(0, 0.15%) per step |
+| Stock snapshot every hour per holding | Same random walk |
+
+Samples: `database/samples/sim_*.csv` (only demo accounts are exported; no real users or passwords).
+
+### 2.3 Attributes (data dictionary)
+
+Types are PostgreSQL types; see `database/schema.sql` for every constraint.
+
+**price_bar**: one row per ticker per trading day (real)
+| Column | Type | Meaning |
+| --- | --- | --- |
+| symbol | varchar(10) | Ticker, e.g. AAPL |
+| date | date | Trading day; UNIQUE (symbol, date) |
+| open, high, low, close | numeric(14,4) | Daily prices in USD as reported by Yahoo (not dividend-adjusted) |
+| volume | bigint | Shares traded |
+
+**rag_document**: one row per filing (real)
+| Column | Type | Meaning |
+| --- | --- | --- |
+| symbol | varchar(10) | Company ticker (blank = index-wide document such as a methodology PDF) |
+| doc_type | varchar(20) | 10-K, 10-Q, 8-K, methodology, announcement |
+| source_id | varchar(120) UNIQUE | SEC accession number (or file hash); makes re-ingestion idempotent |
+| filed_date, source_url, title | date, url, text | Filing date and SEC link |
+
+**doc_chunk**: paragraph-sized pieces of filings with embeddings
+| Column | Type | Meaning |
+| --- | --- | --- |
+| document_id | FK → rag_document | Parent filing |
+| chunk_index | integer | Position in the filing; UNIQUE (document_id, chunk_index) |
+| symbol | varchar(10) | Copied from the document so searches can filter by ticker without a join |
+| section | varchar(120) | Filing section, e.g. "Item 1A. Risk Factors" |
+| content | text | ~150-word chunk (median 154 words) |
+| token_count | integer | Words in the chunk |
+| embedding | **vector(384)** | all-MiniLM-L6-v2 embedding (unit length); HNSW index, cosine distance |
+
+**trading_user**: email (login, unique), username, name, userid, balance (cash), realized_profit_loss, **role** (`retail` / `premium` / `admin`).
+
+**trading_transaction**: user, transaction_type (buy, sell, deposit, withdrawal, dividend, fee), debit, credit, balance_after, description, date.
+
+**trading_holding**: user, stock, quantity, buying_price (average cost), current_price, date_purchased; invested value and P/L are computed.
+
+**portfolio_snapshot**: user, timestamp, total_value, cash_balance, holdings_value. Index (user_id, timestamp DESC) for the performance chart.
+
+**stock_snapshot**: user, stock, timestamp, quantity, current_price, current_value.
+
+**trading_signal**: user, stock, signal_type, action (buy/sell/hold/watch), title, description, index_name, current_price, is_read, is_active, created_at. Partial index on unread + active signals.
+
+**auto_trading_bot**: user, risk_level (LOW/MEDIUM/HIGH), capital, trade counts, status, strategy toggles.
+
+**strategy_metrics**: symbol, strategy (pivot, next_day, screener, index_event), output_signal, confidence, target_price, risk_rating, payload (jsonb, full output), optional user and signal.
+
+**rag_query**: user, signal, symbol, question, answer, chunk_ids (jsonb), model, latency_ms.
 
 ---
 
-##  Configuration
+## 3. Database design
 
-### Environment Variables
-For production deployment, configure:
-- `DEBUG=False`
-- `SECRET_KEY` (generate a new secure key)
-- `ALLOWED_HOSTS` (add your domain)
-- Database configuration (PostgreSQL recommended)
+- **Engine:** PostgreSQL 16, run by `backend_django/docker-compose.yml` (image `pgvector/pgvector:pg16`).
+- **Extension:** [**pgvector**](https://github.com/pgvector/pgvector) provides the `vector(384)` column type, the `<=>` cosine-distance operator, and HNSW indexes (`m = 16`, `ef_construction = 64`). Migration 0008 runs `CREATE EXTENSION vector`.
+- **Built-in features used:** full-text search (`to_tsvector`, `ts_rank`) as the keyword baseline in the evaluation; `jsonb` for strategy payloads; partial and composite B-tree indexes.
+- **Schema:** [`database/schema.sql`](database/schema.sql). The migrations in `trading_app/migrations/` are the source of truth; `models.py` documents every field.
 
-### CORS Settings
-Backend accepts requests from `http://localhost:3000` by default.
+Indexes added for the workload (discussed in the report):
 
-To modify, edit `backend_django/trading_back/trading_back/settings.py`:
-```python
-CORS_ALLOWED_ORIGINS = [
-    "http://localhost:3000",
-    "http://your-domain.com",
-]
-```
+| Index | Query it serves | Measured effect |
+| --- | --- | --- |
+| `price_bar (date)` | Screener: last 30 trading days across all tickers | 43.8 ms → 2.0 ms |
+| `trading_signal (user_id) WHERE is_active AND NOT is_read` | Unread badge, polled every 60 s | Index-only scan, 17 → 2 buffers |
+| `portfolio_snapshot (user_id, timestamp DESC)` | Dashboard performance chart | Removes 17,283 filtered rows; half the buffers |
+| `doc_chunk USING hnsw (embedding vector_cosine_ops)` | Top-k semantic search | Same top-5 as exact search, 0.14 ms vs 0.81 ms |
 
 ---
 
-## 🧪 Testing
+## 4. Setup and run
 
-### Backend Tests
+**Prerequisites:** Python **3.11** (pinned packages don't install on 3.12+), Docker Desktop, Node.js 20, [Ollama](https://ollama.com), Git.
+
 ```bash
-cd backend_django/trading_back
-python manage.py test
-```
+# 1. Get the code
+git clone https://github.com/butholenkosis/hermes-trading.git
+cd hermes-trading/backend_django
 
-### Run Backtest
-```bash
-python manage.py backtest_hermes --risk-level MEDIUM --investment 1000
-```
+# 2. Python environment
+python3.11 -m venv venv
+source venv/bin/activate                      # Windows: venv\Scripts\activate
+pip install -r requirements.txt               # Windows/Linux: first `pip install torch --index-url https://download.pytorch.org/whl/cpu`
 
-### Create Test Data
-Use Django shell to create test signals, bots, or transactions for testing.
+# 3. Settings: copy the template, then put your email in SEC_USER_AGENT
+cp trading_back/.env.example trading_back/.env
 
----
-
-## 🛠️ Technologies
-
-### Backend:
-- **Django 4.2** - Web framework
-- **Django REST Framework 3.14** - API framework
-- **yfinance** - Real-time stock data
-- **pandas** - Data analysis
-- **numpy** - Numerical computing
-- **scikit-learn** - Machine learning
-- **xgboost** - ML gradient boosting
-- **SQLite** - Database (development)
-
-### Frontend:
-- **React 18** - UI library
-- **Material-UI (MUI)** - Component library
-- **Recharts** - Charting library
-- **React Router** - Routing
-- **Axios** - HTTP client
-- **React Toastify** - Notifications
-
----
-
-## 🤝 Contributing
-
-We welcome contributions! Here's how:
-
-1. Fork the repository
-2. Create a feature branch (`git checkout -b feature/amazing-feature`)
-3. Make your changes
-4. Commit with clear messages (`git commit -m 'Add amazing feature'`)
-5. Push to your branch (`git push origin feature/amazing-feature`)
-6. Open a Pull Request
-
-### Development Guidelines:
-- Follow PEP 8 style guide for Python code
-- Use ESLint configuration for JavaScript/React code
-- Write tests for new features
-- Update documentation for API changes
-- Keep commits atomic and well-described
-
----
-
-## 📄 License
-
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
-
----
-
-## 🆘 Support & Documentation
-
-### Resources:
-- **GitHub Repository**: https://github.com/Leonsb25/Ai_trading/
-- **API Documentation**: Check `/api/` endpoint when server is running
-- **Django Documentation**: https://docs.djangoproject.com/
-- **React Documentation**: https://reactjs.org/
-
-### Common Issues:
-
-**Port already in use?**
-```bash
-# Backend
-python manage.py runserver 8001
-
-# Frontend
-PORT=3001 npm start
-```
-
-**CORS errors?**
-- Verify `django-cors-headers` is installed
-- Check `CORS_ALLOWED_ORIGINS` in settings.py
-
-**Database errors?**
-```bash
-# Reset database
-rm db.sqlite3
+# 4. Database (PostgreSQL 16 + pgvector in Docker)
+docker compose up -d
+cd trading_back
 python manage.py migrate
+
+# 5. Data
+python manage.py load_prices                  # real prices, 108 tickers x 5 years (few minutes)
+python manage.py seed_trading_data            # simulated users and history (~1 minute)
+python manage.py ingest_filings --symbols AAPL NVDA   # real SEC filings → embedded chunks
+
+# 6. Accounts
+python manage.py createsuperuser
+python manage.py set_role you@example.com admin
+python manage.py set_role --all-seeded premium
+
+# 7. Local LLM
+ollama pull llama3.2
+
+# 8. Run
+python manage.py runserver                    # API on http://127.0.0.1:8000/api/
+# in a second terminal:
+cd ../../frontend_react && npm install && npm start   # UI on http://localhost:3000
 ```
 
+Log in as your superuser, or as `seed_user_01@hermes.test` / `hermes123`. Open **Signals → Ask Hermes** on an AAPL or NVDA card, or use the **Filing Research** page.
+
+If port 5432 is taken, map `"5433:5432"` in `docker-compose.yml` and set `POSTGRES_PORT=5433` in `.env`. More fixes are in [`backend_django/README.md`](backend_django/README.md#-troubleshooting).
 
 ---
 
-## 🙏 Acknowledgments
+## 5. Reproducing the report's results
 
-- Yahoo Finance for providing free stock market data via yfinance
-- Material-UI for the beautiful React components
-- Recharts for the interactive charting library
-- Django and React communities for excellent documentation
-- Greek mythology for the inspiration (Hermes, god of commerce and trade)
-
----
-
-## 📞 Contact
-
-For questions or issues:
-- **GitHub Issues:** https://github.com/Leonsb25/Ai_trading/issues
+| Result | Command (from `backend_django/trading_back/`) | Output |
+| --- | --- | --- |
+| EXPLAIN ANALYZE for Q1–Q3 | `psql -h localhost -U postgres -d hermes_trading -f ../db_assignment/explain_queries.sql` (then `candidate_indexes.sql` and run again) | `db_assignment/explain_before.txt`, `explain_after.txt`, `q1_composite_demo.txt` |
+| RAG evaluation (retrieval, answers, HNSW) | `python manage.py rag_eval` | `db_assignment/rag_eval_results.json` |
+| Data samples | `python manage.py export_samples` | `database/samples/*.csv` |
+| Schema | `pg_dump --schema-only --no-owner -d hermes_trading > ../../database/schema.sql` | `database/schema.sql` |
 
 ---
 
-**Built with ❤️ - Hermes: Swift, Intelligent, Strategic Trading**
+## 6. Where the key logic is
 
-*Disclaimer: This is a simulation platform for educational purposes. Not financial advice. Always consult with a licensed financial advisor before making real investment decisions.*
+Each module below opens with a docstring describing its job, and the complex functions carry inline comments.
+
+| File | Key functions |
+| --- | --- |
+| `trading_app/rag/edgar.py` | `ticker_to_cik`, `list_filings`, `fetch_filing_html`: SEC client with required User-Agent, 150 ms throttle and on-disk cache |
+| `trading_app/rag/chunking.py` | `html_to_paragraphs` (strips XBRL, splits on block tags), `chunk_paragraphs` (section detection, ~180-word chunks that never cross a heading) |
+| `trading_app/rag/embeddings.py` | `embed_texts`: batched, normalized MiniLM embeddings |
+| `trading_app/rag/ingest.py` | `store_document` (one transaction per filing), `ingest_edgar`, `ingest_file` |
+| `trading_app/rag/retrieval.py` | `search`: pgvector `CosineDistance` ranking with ticker filter and similarity cutoff; `merge` |
+| `trading_app/rag/strategies.py` | `run_all`: runs the 4 strategies on `price_bar` and logs `strategy_metrics` |
+| `trading_app/rag/service.py` | `ask`, `signal_brief`: three targeted searches, prompt, Ollama call, fallback, `rag_query` log |
+| `trading_app/ml_models/*.py` | Pivot points, next-day predictor, screener, index-event model |
+| `management/commands/seed_trading_data.py` | Simulated data generator (§2.2) |
+| `management/commands/run_market_loop.py` | Background loop: refresh prices, emit index / volume-spike / pivot-breakout signals |
+| `management/commands/rag_eval.py` | Evaluation: Hit@k, MRR, P@k vs full-text search; LLM citation checks; HNSW recall and ef_search sweep |
+| `trading_app/migrations/0008_*.py` | Enables pgvector; creates RAG tables; adds assignment indexes idempotently |
+| `frontend_react/src/components/AskHermesDrawer.jsx` | Signal brief panel with follow-up questions |
+
+---
+
+## 7. Roles
+
+| Role | Access |
+| --- | --- |
+| retail (default) | Portfolio, trading, holdings, signals, bots |
+| premium | + ML Strategies, Filing Research, Ask Hermes |
+| admin | + ingest filings from the UI |
+
+Change a role with `python manage.py set_role EMAIL premium`.
+
+---
+
+*Educational simulation. Nothing here is financial advice.*

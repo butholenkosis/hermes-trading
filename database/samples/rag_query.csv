@@ -1,0 +1,110 @@
+id,symbol,question,answer,chunk_ids,model,latency_ms,created_at
+13,AAPL,How is Apple exposed to foreign currency exchange rate risk?,"Apple's exposure to foreign currency exchange rate risk is primarily related to its non-US dollar-denominated sales, cost of sales, and operating expenses worldwide. [1]
+
+The company's foreign currency derivative positions are assessed using a value-at-risk (VAR) model, which estimates the maximum expected loss in fair value due to adverse movements in exchange rates. [2]
+
+The VAR model indicates that the company estimates a maximum one-day loss in fair value of $560 million and $590 million as of September 26, 2026, and September 27, 2025, respectively. [2]
+
+The company's primary exposure to movements in foreign exchange rates relates to changes in the value of the US dollar relative to local currencies, which can affect its net sales, gross margins, and results of operations. [3]
+
+To mitigate this risk, Apple may use derivative instruments, such as foreign currency forward and option contracts, to hedge certain exposures. However, the effectiveness of these hedges is not guaranteed, and the company may choose not to hedge certain exposures due to accounting considerations or prohibitive economic costs. [5]
+
+Educational simulation, not financial advice.","[121, 122, 96, 97, 98, 131]",llama3.2,13786,2026-12-20 01:35:16.487019+00:00
+12,AAPL,What does management say drove changes in net sales by product category?,"Management attributes changes in net sales by product category to various factors, including:
+
+* Seasonal holiday demand [1]
+* New product and service introductions [1]
+* Timing of product introductions and their impact on indirect distribution channels [1]
+* Consumer and distributor anticipation of product introductions [1]
+
+In terms of specific product categories, management notes that:
+
+* iPhone net sales increased due to higher net sales of Pro models [2]
+* Mac net sales increased due to higher net sales of laptops [2]
+* iPad net sales remained relatively flat [2]
+* Wearables, Home and Accessories net sales remained relatively flat [2]
+* Services net sales increased primarily due to higher net sales from advertising and cloud services [2]
+
+It is not clear from the provided excerpts what specifically drove changes in net sales for each product category.","[18, 110, 134, 59, 124, 148]",llama3.2,10827,2026-12-20 01:35:02.628888+00:00
+11,AAPL,What competition risks does Apple highlight for its products and services?,"Apple highlights the following competition risks for its products and services:
+
+* Significant competition from companies with substantial technical, marketing, distribution, and other resources, as well as established hardware, software, and service offerings [1, 3]
+* Competition from competitors who imitate Apple's product features and applications to offer more competitive solutions [1, 3]
+* Intensifying competition as competitors imitate Apple's approach to providing components seamlessly within their offerings or work collaboratively to offer integrated solutions [1, 3]
+* Competition from companies with broad product lines, low-priced products, large installed bases of active devices, and large customer bases [1, 3]
+* Aggressive pricing and low cost structures by competitors [1, 3]
+* Competition from companies with significant resources, experience, or cost structures to provide products and services at little or no profit or even at a loss [1, 3]
+* Competition from companies in the development and deployment of artificial intelligence [3]
+* Risk of third-party software developers discontinuing support for Apple's products, which could impact sales and revenue [2, 4, 5]
+* Risk of competitors infringing on Apple's intellectual property, which could impact the company's ability to maintain a competitive advantage [6]
+
+Educational simulation, not financial advice.","[35, 50, 10, 167, 169, 34]",llama3.2,15659,2026-12-20 01:34:51.451831+00:00
+10,AAPL,How does Apple describe single-source components and supply shortages?,"According to Apple's 10-K filing, single-source components and supply shortages are a significant risk to the company's business. The company relies on custom components from single or limited sources, which exposes it to significant supply and pricing risks [1]. Industry-wide shortages and significant commodity pricing fluctuations can affect the company's ability to obtain sufficient quantities of components and products on commercially reasonable terms [1, 5].
+
+The company's new products often utilize custom components available from only one source, which can lead to initial capacity constraints and supply constraints [2, 3, 4]. Component suppliers may fail, be subject to consolidation, or decide to concentrate on common components, further limiting the company's ability to obtain sufficient quantities of components [2, 3, 4].
+
+These risks can have a material adverse impact on the company's revenue, costs, gross margin, results of operations, and financial condition [5, 6]. The company expects these trends to intensify, particularly for memory and storage components, which can further exacerbate the supply and pricing risks [5].
+
+Educational simulation, not financial advice.","[11, 12, 165, 41, 40, 164]",llama3.2,13694,2026-12-20 01:34:35.745785+00:00
+9,AAPL,What risks does Apple describe from tariffs and international trade restrictions?,"Risks from tariffs and international trade restrictions:
+
+* Uncertainty and potential for significant disruptions to the Company's business and supply chain
+* Impact on the availability of rare earths and other raw materials and components
+* Potential for price increases and reduced gross margin
+* Risk of product bans, delays, or prohibition from importation
+* Need to adapt to changing regulations and restrictions, which may be announced with little or no advance notice
+* Potential for significant economic impacts on the overall macroeconomic environment
+
+These risks are heightened in regions where the Company has a concentration of customers, operations, employees, suppliers, or manufacturing. [1], [2], [3], [4], [5], [6]","[28, 81, 27, 108, 144, 26]",llama3.2,11178,2026-12-20 01:34:21.956528+00:00
+8,AAPL,What does Apple say about its dependence on outsourcing partners in Asia for manufacturing?,"Apple's dependence on outsourcing partners in Asia for manufacturing is a significant risk factor for the company. The company relies on single-source partners in the US, Asia, and Europe to supply and manufacture many components, and on partners primarily located in Asia for final assembly of substantially all of its hardware products [1]. This reliance can lead to reduced control over production and distribution, which can have adverse effects on the cost, quality, or quantity of products manufactured or services provided [1].
+
+The company's global business is highly concentrated, with a significant majority of its manufacturing performed in whole or in part by outsourcing partners located primarily in China mainland, India, Japan, South Korea, Taiwan, and Vietnam [2]. This concentration can make the company vulnerable to disruptions caused by geopolitical tensions, conflict, or instability in these regions [2].
+
+The company's dependence on third-party software developers is also a risk factor, as the availability of software applications and services can impact the company's ability to sell its hardware products [4]. The company's exposure to credit and collectibility risk on its trade receivables is higher in certain international markets, particularly in Asia [6].
+
+Signals:
+
+* High dependence on outsourcing partners in Asia for manufacturing
+* Concentrated global supply chains
+* Vulnerability to disruptions caused by geopolitical tensions or instability in Asia
+* Dependence on third-party software developers
+* High exposure to credit and collectibility risk on trade receivables in certain international markets
+
+Educational simulation, not financial advice.","[39, 26, 38, 50, 167, 100]",llama3.2,21646,2026-12-20 01:34:10.438464+00:00
+7,AAPL,"AAPL signal. Given this index removal signal, how do the pivot levels, the next-day prediction and the risk clauses in AAPL's filings line up for its near-term move, and does the company look like it meets index size and liquidity rules?","**AAPL Signal Analysis**
+
+Given the index removal signal, we need to assess the company's near-term move. Here's how the pivot levels, next-day prediction, and risk clauses in AAPL's filings line up:
+
+* **Pivot Levels**: The current price ($336.64) is below the S1 ($337.02) support level, triggering a sell signal. The next pivot point is at $339.3, which is a resistance level.
+* **Next-Day Prediction**: The next-day prediction is NEUTRAL with 50% confidence, indicating no strong bias towards a price move.
+* **Risk Clauses**: The company's risk factors highlight potential liabilities, increased costs, and reputational harm, which could impact its business and stock price.
+
+**Index Size and Liquidity Rules**: The company meets index size and liquidity rules, as indicated by the screener:
+* Market cap meets S&P 500 threshold
+* High trading volume (good liquidity)
+
+**Conclusion**: The company's near-term move is uncertain, with a sell signal triggered by the pivot levels. However, the next-day prediction is NEUTRAL, and the risk clauses highlight potential risks that could impact the company's business and stock price.
+
+Educational simulation, not financial advice.","[82, 54, 99, 66, 126, 125, 129]",llama3.2,21396,2026-12-20 01:16:53.239120+00:00
+6,AAPL,"AAPL signal. Given this index removal signal, how do the pivot levels, the next-day prediction and the risk clauses in AAPL's filings line up for its near-term move, and does the company look like it meets index size and liquidity rules?","**AAPL Signal Analysis**
+
+**Pivot Levels:**
+The current price ($336.64) is below the Support 1 level ($337.02), triggering a SELL signal. The next pivot point is at $339.3, which is a resistance level.
+
+**Next-Day Prediction:**
+The next-day prediction is NEUTRAL with 50% confidence, indicating no strong direction.
+
+**Risk Clauses:**
+The company's risk factors include:
+
+* Credit risk on trade accounts receivable, vendor non-trade receivables, and prepayments related to long-term supply agreements.
+* Data security risks, for which insurance coverage may be insufficient.
+* Investment in new business strategies, commercial relationships, and acquisitions, which could disrupt the company's ongoing business.
+
+**Index Size and Liquidity Rules:**
+The company meets the index size rule, with a market capitalization of $4.9 trillion. However, the liquidity rule is not explicitly stated in the filings.
+
+**Conclusion:**
+The SELL signal is triggered due to the price being below Support 1. The NEUTRAL next-day prediction and the company's risk factors suggest caution. The company meets the index size rule, but the liquidity rule is unclear.
+
+Educational simulation, not financial advice.","[82, 54, 99, 66, 126, 125, 129]",llama3.2,18910,2026-12-20 01:11:12.113389+00:00

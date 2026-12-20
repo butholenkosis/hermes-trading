@@ -1,0 +1,5 @@
+id,symbol,doc_type,title,filed_date,source_url,source_id
+9,NVDA,10-Q,NVIDIA CORP 10-Q filed 2026-12-09,2026-12-09,https://www.sec.gov/Archives/edgar/data/1045810/000104581026000101/nvda-20261025.htm,0001045810-26-000101
+7,AAPL,10-K,Apple Inc. 10-K filed 2026-11-03,2026-11-03,https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/aapl-20260926.htm,0000320193-26-000026
+8,AAPL,10-Q,Apple Inc. 10-Q filed 2026-07-31,2026-07-31,https://www.sec.gov/Archives/edgar/data/320193/000032019326000020/aapl-20260627.htm,0000320193-26-000020
+10,NVDA,10-K,NVIDIA CORP 10-K filed 2026-02-25,2026-02-25,https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/nvda-20260125.htm,0001045810-26-000021
