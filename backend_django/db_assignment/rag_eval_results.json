@@ -1,0 +1,646 @@
+{
+  "embedding_model": "sentence-transformers/all-MiniLM-L6-v2",
+  "llm_model": "llama3.2",
+  "corpus": {
+    "documents": 4,
+    "chunks": 483,
+    "docs": [
+      {
+        "symbol": "NVDA",
+        "doc_type": "10-Q",
+        "filed_date": "2026-12-09"
+      },
+      {
+        "symbol": "AAPL",
+        "doc_type": "10-K",
+        "filed_date": "2026-11-03"
+      },
+      {
+        "symbol": "AAPL",
+        "doc_type": "10-Q",
+        "filed_date": "2026-07-31"
+      },
+      {
+        "symbol": "NVDA",
+        "doc_type": "10-K",
+        "filed_date": "2026-02-25"
+      }
+    ],
+    "chunks_by_section": {
+      "1A": 244,
+      "1": 146,
+      "2": 69,
+      "7": 17,
+      "5": 4,
+      "7A": 3
+    },
+    "words_per_chunk": {
+      "mean": 149.3,
+      "median": 154,
+      "min": 9,
+      "max": 257
+    }
+  },
+  "retrieval": {
+    "k": 5,
+    "n_questions": 14,
+    "summary": {
+      "hit@1": {
+        "vector": 0.643,
+        "keyword": 0.857
+      },
+      "hit@3": {
+        "vector": 1.0,
+        "keyword": 1.0
+      },
+      "hit@5": {
+        "vector": 1.0,
+        "keyword": 1.0
+      },
+      "mrr@5": {
+        "vector": 0.81,
+        "keyword": 0.917
+      },
+      "p@5": {
+        "vector": 0.614,
+        "keyword": 0.857
+      },
+      "ticker_accuracy_without_filter": 0.957,
+      "mean_top1_similarity": 0.653
+    },
+    "latency": {
+      "embed_ms": {
+        "median": 7.71,
+        "p95": 9.04
+      },
+      "vector_search_ms": {
+        "median": 10.39,
+        "p95": 11.64
+      },
+      "keyword_search_ms": {
+        "median": 38.5,
+        "p95": 58.38
+      }
+    },
+    "per_question": [
+      {
+        "ticker": "AAPL",
+        "question": "What does Apple say about its dependence on outsourcing partners in Asia for manufacturing?",
+        "vector": {
+          "hit@1": 1.0,
+          "hit@3": 1.0,
+          "hit@5": 1.0,
+          "mrr@5": 1.0,
+          "p@5": 0.6
+        },
+        "keyword": {
+          "hit@1": 1.0,
+          "hit@3": 1.0,
+          "hit@5": 1.0,
+          "mrr@5": 1.0,
+          "p@5": 0.6
+        },
+        "top_sections": [
+          "Item 1A. Risk Factors",
+          "Item 1A. Risk Factors",
+          "Item 1A. Risk Factors"
+        ],
+        "top_similarity": 0.62,
+        "ticker_accuracy_no_filter": 1.0
+      },
+      {
+        "ticker": "AAPL",
+        "question": "What risks does Apple describe from tariffs and international trade restrictions?",
+        "vector": {
+          "hit@1": 1.0,
+          "hit@3": 1.0,
+          "hit@5": 1.0,
+          "mrr@5": 1.0,
+          "p@5": 1.0
+        },
+        "keyword": {
+          "hit@1": 1.0,
+          "hit@3": 1.0,
+          "hit@5": 1.0,
+          "mrr@5": 1.0,
+          "p@5": 1.0
+        },
+        "top_sections": [
+          "Item 1A. Risk Factors",
+          "Item 1A. Risk Factors",
+          "Item 1A. Risk Factors"
+        ],
+        "top_similarity": 0.652,
+        "ticker_accuracy_no_filter": 0.8
+      },
+      {
+        "ticker": "AAPL",
+        "question": "How does Apple describe single-source components and supply shortages?",
+        "vector": {
+          "hit@1": 1.0,
+          "hit@3": 1.0,
+          "hit@5": 1.0,
+          "mrr@5": 1.0,
+          "p@5": 0.4
+        },
+        "keyword": {
+          "hit@1": 1.0,
+          "hit@3": 1.0,
+          "hit@5": 1.0,
+          "mrr@5": 1.0,
+          "p@5": 1.0
+        },
+        "top_sections": [
+          "Item 1. Business",
+          "Item 1. Business",
+          "Item 1A. Risk Factors"
+        ],
+        "top_similarity": 0.613,
+        "ticker_accuracy_no_filter": 1.0
+      },
+      {
+        "ticker": "AAPL",
+        "question": "What competition risks does Apple highlight for its products and services?",
+        "vector": {
+          "hit@1": 1.0,
+          "hit@3": 1.0,
+          "hit@5": 1.0,
+          "mrr@5": 1.0,
+          "p@5": 0.8
+        },
+        "keyword": {
+          "hit@1": 1.0,
+          "hit@3": 1.0,
+          "hit@5": 1.0,
+          "mrr@5": 1.0,
+          "p@5": 1.0
+        },
+        "top_sections": [
+          "Item 1A. Risk Factors",
+          "Item 1A. Risk Factors",
+          "Item 1. Business"
+        ],
+        "top_similarity": 0.675,
+        "ticker_accuracy_no_filter": 1.0
+      },
+      {
+        "ticker": "AAPL",
+        "question": "What does management say drove changes in net sales by product category?",
+        "vector": {
+          "hit@1": 0.0,
+          "hit@3": 1.0,
+          "hit@5": 1.0,
+          "mrr@5": 0.5,
+          "p@5": 0.2
+        },
+        "keyword": {
+          "hit@1": 0.0,
+          "hit@3": 1.0,
+          "hit@5": 1.0,
+          "mrr@5": 0.3333333333333333,
+          "p@5": 0.4
+        },
+        "top_sections": [
+          "Item 1. Business",
+          "Item 7. Management\u2019s Discussion and Analysis of Financial Co",
+          "Item 1. Financial Statements"
+        ],
+        "top_similarity": 0.517,
+        "ticker_accuracy_no_filter": 1.0
+      },
+      {
+        "ticker": "AAPL",
+        "question": "How is Apple exposed to foreign currency exchange rate risk?",
+        "vector": {
+          "hit@1": 1.0,
+          "hit@3": 1.0,
+          "hit@5": 1.0,
+          "mrr@5": 1.0,
+          "p@5": 1.0
+        },
+        "keyword": {
+          "hit@1": 1.0,
+          "hit@3": 1.0,
+          "hit@5": 1.0,
+          "mrr@5": 1.0,
+          "p@5": 0.8
+        },
+        "top_sections": [
+          "Item 7A. Quantitative and Qualitative Disclosures About Mark",
+          "Item 7A. Quantitative and Qualitative Disclosures About Mark",
+          "Item 1A. Risk Factors"
+        ],
+        "top_similarity": 0.726,
+        "ticker_accuracy_no_filter": 1.0
+      },
+      {
+        "ticker": "AAPL",
+        "question": "What does Apple say about share repurchases and dividends?",
+        "vector": {
+          "hit@1": 1.0,
+          "hit@3": 1.0,
+          "hit@5": 1.0,
+          "mrr@5": 1.0,
+          "p@5": 0.8
+        },
+        "keyword": {
+          "hit@1": 0.0,
+          "hit@3": 1.0,
+          "hit@5": 1.0,
+          "mrr@5": 0.5,
+          "p@5": 0.6
+        },
+        "top_sections": [
+          "Item 2. Management\u2019s Discussion and Analysis of Financial Co",
+          "Item 1A. Risk Factors",
+          "Item 2. Unregistered Sales of Equity Securities and Use of P"
+        ],
+        "top_similarity": 0.659,
+        "ticker_accuracy_no_filter": 0.6
+      },
+      {
+        "ticker": "AAPL",
+        "question": "What legal and regulatory risks related to the App Store does Apple describe?",
+        "vector": {
+          "hit@1": 1.0,
+          "hit@3": 1.0,
+          "hit@5": 1.0,
+          "mrr@5": 1.0,
+          "p@5": 0.8
+        },
+        "keyword": {
+          "hit@1": 1.0,
+          "hit@3": 1.0,
+          "hit@5": 1.0,
+          "mrr@5": 1.0,
+          "p@5": 1.0
+        },
+        "top_sections": [
+          "Item 1A. Risk Factors",
+          "Item 1A. Risk Factors",
+          "Item 1A. Risk Factors"
+        ],
+        "top_similarity": 0.71,
+        "ticker_accuracy_no_filter": 1.0
+      },
+      {
+        "ticker": "NVDA",
+        "question": "What does NVIDIA say about U.S. export controls on its products to China?",
+        "vector": {
+          "hit@1": 1.0,
+          "hit@3": 1.0,
+          "hit@5": 1.0,
+          "mrr@5": 1.0,
+          "p@5": 0.8
+        },
+        "keyword": {
+          "hit@1": 1.0,
+          "hit@3": 1.0,
+          "hit@5": 1.0,
+          "mrr@5": 1.0,
+          "p@5": 1.0
+        },
+        "top_sections": [
+          "Item 1A. Risk Factors",
+          "Item 1A. Risk Factors",
+          "Item 1A. Risk Factors"
+        ],
+        "top_similarity": 0.729,
+        "ticker_accuracy_no_filter": 1.0
+      },
+      {
+        "ticker": "NVDA",
+        "question": "How dependent is NVIDIA on a limited number of customers?",
+        "vector": {
+          "hit@1": 0.0,
+          "hit@3": 1.0,
+          "hit@5": 1.0,
+          "mrr@5": 0.5,
+          "p@5": 0.2
+        },
+        "keyword": {
+          "hit@1": 1.0,
+          "hit@3": 1.0,
+          "hit@5": 1.0,
+          "mrr@5": 1.0,
+          "p@5": 0.8
+        },
+        "top_sections": [
+          "Item 1. Financial Statements (Unaudited)",
+          "Item 2. Management\u2019s Discussion and Analysis of Financial Co",
+          "Item 1. Financial Statements (Unaudited)"
+        ],
+        "top_similarity": 0.621,
+        "ticker_accuracy_no_filter": 1.0
+      },
+      {
+        "ticker": "NVDA",
+        "question": "Which manufacturing and supply chain partners does NVIDIA rely on?",
+        "vector": {
+          "hit@1": 0.0,
+          "hit@3": 1.0,
+          "hit@5": 1.0,
+          "mrr@5": 0.5,
+          "p@5": 0.2
+        },
+        "keyword": {
+          "hit@1": 1.0,
+          "hit@3": 1.0,
+          "hit@5": 1.0,
+          "mrr@5": 1.0,
+          "p@5": 1.0
+        },
+        "top_sections": [
+          "Item 2. Management\u2019s Discussion and Analysis of Financial Co",
+          "Item 1. Business",
+          "Item 1. Financial Statements (Unaudited)"
+        ],
+        "top_similarity": 0.67,
+        "ticker_accuracy_no_filter": 1.0
+      },
+      {
+        "ticker": "NVDA",
+        "question": "What drove growth in NVIDIA Data Center revenue?",
+        "vector": {
+          "hit@1": 1.0,
+          "hit@3": 1.0,
+          "hit@5": 1.0,
+          "mrr@5": 1.0,
+          "p@5": 0.6
+        },
+        "keyword": {
+          "hit@1": 1.0,
+          "hit@3": 1.0,
+          "hit@5": 1.0,
+          "mrr@5": 1.0,
+          "p@5": 0.8
+        },
+        "top_sections": [
+          "Item 2. Management\u2019s Discussion and Analysis of Financial Co",
+          "Item 2. Management\u2019s Discussion and Analysis of Financial Co",
+          "Item 2. Management\u2019s Discussion and Analysis of Financial Co"
+        ],
+        "top_similarity": 0.644,
+        "ticker_accuracy_no_filter": 1.0
+      },
+      {
+        "ticker": "NVDA",
+        "question": "What competition does NVIDIA face in its markets?",
+        "vector": {
+          "hit@1": 0.0,
+          "hit@3": 1.0,
+          "hit@5": 1.0,
+          "mrr@5": 0.3333333333333333,
+          "p@5": 0.4
+        },
+        "keyword": {
+          "hit@1": 1.0,
+          "hit@3": 1.0,
+          "hit@5": 1.0,
+          "mrr@5": 1.0,
+          "p@5": 1.0
+        },
+        "top_sections": [
+          "Item 2. Management\u2019s Discussion and Analysis of Financial Co",
+          "Item 1. Business",
+          "Item 1A. Risk Factors"
+        ],
+        "top_similarity": 0.662,
+        "ticker_accuracy_no_filter": 1.0
+      },
+      {
+        "ticker": "NVDA",
+        "question": "How does NVIDIA describe risks from demand volatility and product transitions?",
+        "vector": {
+          "hit@1": 0.0,
+          "hit@3": 1.0,
+          "hit@5": 1.0,
+          "mrr@5": 0.5,
+          "p@5": 0.8
+        },
+        "keyword": {
+          "hit@1": 1.0,
+          "hit@3": 1.0,
+          "hit@5": 1.0,
+          "mrr@5": 1.0,
+          "p@5": 1.0
+        },
+        "top_sections": [
+          "Item 1A. Risk Factors",
+          "Item 1A. Risk Factors",
+          "Item 1A. Risk Factors"
+        ],
+        "top_similarity": 0.65,
+        "ticker_accuracy_no_filter": 1.0
+      }
+    ]
+  },
+  "llm": {
+    "n": 6,
+    "answered_by_llm": 6,
+    "latency_s": {
+      "median": 13.7,
+      "p95": 21.6,
+      "min": 10.8,
+      "max": 21.6
+    },
+    "answers_with_citation": 1.0,
+    "answers_with_only_valid_citations": 1.0,
+    "mean_cited_sentence_share": 0.702,
+    "mean_answer_words": 172.8,
+    "per_question": [
+      {
+        "ticker": "AAPL",
+        "question": "What does Apple say about its dependence on outsourcing partners in Asia for manufacturing?",
+        "llm_used": true,
+        "latency_s": 21.6,
+        "has_citation": true,
+        "citations_valid": true,
+        "cited_sentence_share": 0.75,
+        "answer_words": 245
+      },
+      {
+        "ticker": "AAPL",
+        "question": "What risks does Apple describe from tariffs and international trade restrictions?",
+        "llm_used": true,
+        "latency_s": 11.2,
+        "has_citation": true,
+        "citations_valid": true,
+        "cited_sentence_share": 0.5,
+        "answer_words": 109
+      },
+      {
+        "ticker": "AAPL",
+        "question": "How does Apple describe single-source components and supply shortages?",
+        "llm_used": true,
+        "latency_s": 13.7,
+        "has_citation": true,
+        "citations_valid": true,
+        "cited_sentence_share": 0.25,
+        "answer_words": 171
+      },
+      {
+        "ticker": "AAPL",
+        "question": "What competition risks does Apple highlight for its products and services?",
+        "llm_used": true,
+        "latency_s": 15.7,
+        "has_citation": true,
+        "citations_valid": true,
+        "cited_sentence_share": 1.0,
+        "answer_words": 197
+      },
+      {
+        "ticker": "AAPL",
+        "question": "What does management say drove changes in net sales by product category?",
+        "llm_used": true,
+        "latency_s": 10.8,
+        "has_citation": true,
+        "citations_valid": true,
+        "cited_sentence_share": 1.0,
+        "answer_words": 138
+      },
+      {
+        "ticker": "AAPL",
+        "question": "How is Apple exposed to foreign currency exchange rate risk?",
+        "llm_used": true,
+        "latency_s": 13.8,
+        "has_citation": true,
+        "citations_valid": true,
+        "cited_sentence_share": 0.71,
+        "answer_words": 177
+      }
+    ]
+  },
+  "hnsw_real": {
+    "n_queries": 14,
+    "recall@5": 1.0,
+    "exact_ms_median": 0.81,
+    "hnsw_ms_median": 0.14,
+    "hnsw_used_in_plans": 14
+  },
+  "hnsw_scale": {
+    "n_vectors": 20000,
+    "dims": 384,
+    "m": 16,
+    "ef_construction": 64,
+    "load_s": 1.0,
+    "index_build_s": 12.1,
+    "table_mb": 31.2,
+    "index_mb": 39.1,
+    "exact": {
+      "ms_median": 6.19,
+      "ms_p95": 6.26,
+      "recall@10": 1.0
+    },
+    "hnsw": [
+      {
+        "ef_search": 10,
+        "recall@10": 0.385,
+        "ms_median": 0.18,
+        "ms_p95": 0.32
+      },
+      {
+        "ef_search": 40,
+        "recall@10": 0.455,
+        "ms_median": 0.53,
+        "ms_p95": 0.97
+      },
+      {
+        "ef_search": 100,
+        "recall@10": 0.575,
+        "ms_median": 1.23,
+        "ms_p95": 1.86
+      },
+      {
+        "ef_search": 200,
+        "recall@10": 0.7,
+        "ms_median": 2.68,
+        "ms_p95": 2.92
+      }
+    ]
+  },
+  "storage": {
+    "doc_chunk": {
+      "rows": 483,
+      "table_mb": 0.48,
+      "indexes_mb": 1.05,
+      "total_mb": 2.32
+    },
+    "rag_document": {
+      "rows": 4,
+      "table_mb": 0.01,
+      "indexes_mb": 0.06,
+      "total_mb": 0.08
+    },
+    "price_bar": {
+      "rows": 137946,
+      "table_mb": 11.12,
+      "indexes_mb": 8.62,
+      "total_mb": 19.77
+    },
+    "portfolio_snapshot": {
+      "rows": 518420,
+      "table_mb": 41.76,
+      "indexes_mb": 42.24,
+      "total_mb": 84.04
+    },
+    "stock_snapshot": {
+      "rows": 216100,
+      "table_mb": 17.41,
+      "indexes_mb": 20.72,
+      "total_mb": 38.16
+    },
+    "trading_signal": {
+      "rows": 16000,
+      "table_mb": 2.27,
+      "indexes_mb": 0.55,
+      "total_mb": 2.86
+    },
+    "trading_transaction": {
+      "rows": 12000,
+      "table_mb": 1.12,
+      "indexes_mb": 0.74,
+      "total_mb": 1.91
+    },
+    "strategy_metrics": {
+      "rows": 23,
+      "table_mb": 0.02,
+      "indexes_mb": 0.06,
+      "total_mb": 0.11
+    },
+    "rag_query": {
+      "rows": 13,
+      "table_mb": 0.02,
+      "indexes_mb": 0.05,
+      "total_mb": 0.1
+    },
+    "doc_chunk_embedding_hnsw_mb": 0.95
+  },
+  "strategy_metrics": [
+    {
+      "strategy": "index_event",
+      "output_signal": "BUY_REBOUND",
+      "n": 2
+    },
+    {
+      "strategy": "next_day",
+      "output_signal": "NEUTRAL",
+      "n": 7
+    },
+    {
+      "strategy": "pivot",
+      "output_signal": "HOLD_BEARISH",
+      "n": 1
+    },
+    {
+      "strategy": "pivot",
+      "output_signal": "SELL",
+      "n": 6
+    },
+    {
+      "strategy": "screener",
+      "output_signal": "STRONG_CANDIDATE",
+      "n": 7
+    }
+  ]
+}
